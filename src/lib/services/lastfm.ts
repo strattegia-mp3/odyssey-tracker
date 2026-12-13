@@ -90,17 +90,25 @@ async function lastFmFetch<T>(
 // User info / verificação
 // ---------------------------------------------------------------------------
 
+export type LastFmUserVerification =
+  | { status: "found"; user: LastFmUserInfo }
+  | { status: "not-found" }
+  | { status: "unavailable"; reason: string };
+
 export async function verifyLastFmUser(
   username: string,
-): Promise<LastFmUserInfo | null> {
+): Promise<LastFmUserVerification> {
   try {
-    const data = await lastFmFetch<{ user: LastFmUserInfo }>({
+    const data = await lastFmFetch<{ user?: LastFmUserInfo; error?: number }>({
       method: "user.getInfo",
       user: username,
     });
-    return data?.user || null;
-  } catch {
-    return null;
+    if (data.user) return { status: "found", user: data.user };
+    return { status: "not-found" };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "Falha desconhecida";
+    console.warn("[Last.fm] Não foi possível verificar o perfil:", reason);
+    return { status: "unavailable", reason };
   }
 }
 

@@ -35,13 +35,25 @@ export async function POST(
   }
 
   // Verify the username exists on Last.fm
-  const lfmUser = await verifyLastFmUser(username);
-  if (!lfmUser) {
+  const verification = await verifyLastFmUser(username);
+  if (verification.status === "unavailable") {
     return NextResponse.json(
-      { ok: false, error: "Last.fm user not found. Check the username and try again." },
+      {
+        ok: false,
+        error: "Não foi possível verificar o Last.fm agora. Seu username pode estar correto; a API do Last.fm recusou esta verificação. Use o ListenBrainz enquanto a integração não estiver disponível.",
+      },
+      { status: 503 },
+    );
+  }
+
+  if (verification.status === "not-found") {
+    return NextResponse.json(
+      { ok: false, error: "Perfil Last.fm não encontrado. Confira o username público e tente novamente." },
       { status: 404 }
     );
   }
+
+  const lfmUser = verification.user;
 
   // Check if this Last.fm username is already linked to another account
   const existing = await prisma.user.findFirst({

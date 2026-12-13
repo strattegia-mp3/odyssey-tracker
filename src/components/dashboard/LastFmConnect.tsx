@@ -8,7 +8,7 @@
 
 import { useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Radio, CheckCircle2, XCircle, Loader2, X } from "lucide-react";
+import { Radio, CheckCircle2, XCircle, Loader2, X, ExternalLink, ShieldCheck } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useLastFmLink } from "@/hooks/useOdyssey";
 
@@ -82,6 +82,7 @@ export function LastFmConnect({
     <div className="relative">
       {/* Toggle button */}
       <motion.button
+        type="button"
         onClick={() => {
           setIsOpen((o) => !o);
           setTimeout(() => inputRef.current?.focus(), 100);
@@ -110,30 +111,38 @@ export function LastFmConnect({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.96 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="
-              absolute right-0 top-10 z-50 w-72 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-card)]
-            "
+            role="dialog"
+            aria-modal="false"
+            aria-labelledby="lastfm-connect-title"
+            className="absolute right-0 top-[calc(100%+0.75rem)] z-[60] w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-[var(--shadow-card)]"
             id="lastfm-connect-panel"
           >
-            <p className="text-xs font-semibold text-[var(--text-primary)] mb-1">
-              {dict.auth.lastFmConnect}
-            </p>
-            <p className="text-xs text-[var(--text-secondary)] mb-3 leading-relaxed">
-              {dict.auth.lastFmOptional}
-            </p>
+            <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-5 py-4">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/10 text-[var(--text-accent)]"><Radio size={18} /></span>
+                  <div>
+                    <p id="lastfm-connect-title" className="text-sm font-semibold text-[var(--text-primary)]">Vincular Last.fm</p>
+                    <p className="mt-0.5 text-xs text-[var(--text-tertiary)]">Histórico musical complementar</p>
+                  </div>
+                </div>
+                <button type="button" onClick={() => setIsOpen(false)} aria-label="Fechar conexão do Last.fm" className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[var(--text-tertiary)] transition-colors hover:bg-white/5 hover:text-[var(--text-primary)]"><X size={16} /></button>
+              </div>
+            </div>
 
-            {/* Input */}
-            <div className="flex gap-2">
+            <form onSubmit={(event) => { event.preventDefault(); void handleConnect(); }} className="p-5">
+              <p className="text-sm leading-relaxed text-[var(--text-secondary)]">Use um perfil público do Last.fm para complementar suas métricas. A conexão é opcional e você pode removê-la quando quiser.</p>
+              <label htmlFor="lastfm-username" className="mt-4 block text-xs font-semibold text-[var(--text-primary)]">{dict.auth.lastFmUsernameLabel}</label>
               <input
                 ref={inputRef}
+                id="lastfm-username"
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleConnect()}
                 placeholder={dict.auth.lastFmUsernamePlaceholder}
                 disabled={isSubmitting || localSuccess}
                 className="
-                  flex-1 h-9 px-3 rounded-xl text-xs
+                  mt-2 h-11 w-full px-3.5 rounded-xl text-sm
                   bg-[var(--bg-elevated)] border border-[var(--border-default)]
                   text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]
                   focus:outline-none focus:border-[var(--border-accent)]
@@ -142,13 +151,14 @@ export function LastFmConnect({
                   disabled:opacity-50
                 "
               />
+              <div className="mt-2 flex items-start gap-2 text-xs leading-relaxed text-[var(--text-tertiary)]"><ShieldCheck size={14} className="mt-0.5 shrink-0 text-emerald-400" />Nenhuma senha é solicitada. Usamos apenas o username público.</div>
               <motion.button
-                onClick={handleConnect}
+                type="submit"
                 disabled={isSubmitting || !username.trim() || localSuccess}
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
                 className="
-                  h-9 px-3 rounded-xl text-xs font-semibold
+                  mt-4 h-11 w-full cursor-pointer justify-center px-3 rounded-xl text-sm font-semibold
                   bg-[var(--accent-primary)] text-white
                   hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed
                   transition-opacity duration-150
@@ -161,24 +171,26 @@ export function LastFmConnect({
                 ) : localSuccess ? (
                   <CheckCircle2 size={12} />
                 ) : null}
-                {dict.auth.lastFmSave}
+                {isSubmitting ? "Verificando perfil..." : localSuccess ? "Perfil conectado" : "Vincular perfil"}
               </motion.button>
-            </div>
 
-            {/* Error */}
-            <AnimatePresence>
-              {error && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }}
-                  className="mt-2 flex items-center gap-1.5 text-xs text-red-400"
-                >
-                  <XCircle size={11} />
-                  {error}
-                </motion.div>
-              )}
-            </AnimatePresence>
+              <AnimatePresence>
+                {error && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    role="alert"
+                    className="mt-3 flex gap-2 rounded-xl border border-red-500/25 bg-red-500/10 p-3 text-xs leading-relaxed text-red-300"
+                  >
+                    <XCircle size={14} className="mt-0.5 shrink-0" />
+                    <span>{error}</span>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <a href="https://www.last.fm" target="_blank" rel="noreferrer" className="mt-4 inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--text-accent)] transition-colors hover:text-violet-300">Abrir Last.fm <ExternalLink size={12} /></a>
+            </form>
           </motion.div>
         )}
       </AnimatePresence>
