@@ -1,0 +1,88 @@
+# Odyssey Tracker
+
+Uma aplicação de portfólio para transformar histórico de escuta em métricas de faixas épicas: músicas com 8 minutos ou mais.
+
+O fluxo principal é baseado em perfis públicos do ListenBrainz: sem token da plataforma, sem controle da reprodução e com importação de histórico retomável. Spotify e Last.fm continuam disponíveis como integrações opcionais do projeto.
+
+## Principais recursos
+
+- Login por magic link (quando SMTP está configurado) ou sessão local ListenBrainz.
+- Prévia pública de perfil e conexão de fonte ListenBrainz.
+- Importação paginada: até 5.000 escutas por ação, com checkpoint persistido.
+- Dashboard de faixas, artistas, linha do tempo e tempo total de escuta épica.
+- Tema claro/escuro, interface responsiva e suporte a PT-BR/EN.
+- Política de privacidade, sitemap, robots e metadados sociais.
+
+## Stack
+
+- Next.js 16 + React 19 + TypeScript
+- Prisma 7 + PostgreSQL
+- Auth.js / NextAuth
+- Tailwind CSS 4 + Framer Motion
+- ListenBrainz API, Spotify API e Last.fm API
+
+## Desenvolvimento local
+
+~~~bash
+npm ci
+Copy-Item .env.example .env.local
+npx prisma migrate deploy
+npx prisma generate
+npm run dev
+~~~
+
+Abra http://localhost:3000.
+
+## Variáveis de ambiente
+
+Consulte .env.example. Para a experiência mínima baseada em ListenBrainz, configure:
+
+~~~env
+DATABASE_URL=postgresql://...
+AUTH_SECRET=uma_chave_aleatoria_segura
+AUTH_URL=http://localhost:3000
+AUTH_TRUST_HOST=true
+~~~
+
+Para habilitar contas recuperáveis por e-mail:
+
+~~~env
+EMAIL_SERVER=smtp://usuario:senha@smtp.seu-provedor.com:587
+EMAIL_FROM="Odyssey Tracker <contato@seu-dominio.com>"
+~~~
+
+Spotify e Last.fm são opcionais para o fluxo ListenBrainz. Configure suas chaves somente se for disponibilizar essas integrações.
+
+## Deploy na Vercel
+
+1. Suba o repositório para GitHub.
+2. Importe-o na Vercel como projeto Next.js.
+3. Crie um banco PostgreSQL (por exemplo, Supabase ou Neon) e registre DATABASE_URL e DIRECT_URL.
+4. Copie as variáveis de .env.example para **Production** na Vercel. Não use prefixo NEXT_PUBLIC_ em segredos.
+5. Configure o SMTP e um remetente verificado para ativar magic links.
+6. No banco de produção, aplique:
+
+   ~~~bash
+   npx prisma migrate deploy
+   ~~~
+
+7. Defina NEXT_PUBLIC_APP_URL e AUTH_URL com o domínio final da aplicação.
+8. Faça um teste completo: magic link → fonte ListenBrainz → importação → dashboard.
+
+## Validação
+
+~~~bash
+npm run lint
+npm run type-check
+npm run build
+~~~
+
+## Limitações atuais
+
+- A duração depende dos metadados presentes na escuta importada; somente faixas com duração confirmada entram nas métricas épicas.
+- A importação por API é intencionalmente feita em lotes. Perfis muito grandes exigem continuar mais de uma vez.
+- Sessões locais sem magic link não podem ser recuperadas após limpar os cookies.
+
+## Licença
+
+Projeto de portfólio. Defina uma licença explícita antes de receber contribuições externas.

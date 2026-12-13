@@ -1,0 +1,69 @@
+const BASE_URL = "https://api.listenbrainz.org/1";
+const USER_AGENT = "OdysseyTracker/0.1 (https://odyssey-tracker.vercel.app)";
+
+type ListenBrainzArtist = { artist_name: string; listen_count: number };
+type ActivityBucket = { listen_count: number };
+type RawListen = { listened_at?: number; track_metadata?: { track_name?: string; artist_name?: string; release_name?: string; additional_info?: { recording_mbid?: string; duration_ms?: number } } };
+
+export type ListenBrainzPreview = { username: string; totalListens: number; firstListenAt: string | null; lastListenAt: string | null; topArtists: Array<{ name: string; listens: number }>; dataReady: boolean };
+
+async function request<T>(path: string): Promise<T | null> {
+  const response = await fetch(`${BASE_URL}${path}`, { headers: { "User-Agent": USER_AGENT, Accept: "application/json" }, cache: "no-store" });
+  if (response.status === 204) return null;
+  if (response.status === 404) throw new Error("Usuário não encontrado no ListenBrainz.");
+  if (response.status === 429) throw new Error("O ListenBrainz pediu uma pausa. Tente novamente em instantes.");
+  if (!response.ok) throw new Error("Não foi possível consultar o ListenBrainz agora.");
+  return response.json() as Promise<T>;
+}
+
+export async function getListenBrainzPreview(username: string): Promise<ListenBrainzPreview> {
+  const encodedUsername = encodeURIComponent(username);
+  const [artists, activity] = await Promise.all([
+    request<{ payload: { artists?: ListenBrainzArtist[] } }>(`/stats/user/${encodedUsername}/artists?range=all_time&count=3`),
+    request<{ payload: { listening_activity?: ActivityBucket[]; from_ts?: number; to_ts?: number } }>(`/stats/user/${encodedUsername}/listening-activity?range=all_time`),
+  ]);
+  const payload = activity?.payload;
+  return { username, totalListens: (payload?.listening_activity ?? []).reduce((total, item) => total + item.listen_count, 0), firstListenAt: payload?.from_ts ? new Date(payload.from_ts * 1000).toISOString() : null, lastListenAt: payload?.to_ts ? new Date(payload.to_ts * 1000).toISOString() : null, topArtists: (artists?.payload.artists ?? []).map((artist) => ({ name: artist.artist_name, listens: artist.listen_count })), dataReady: Boolean(payload || artists) };
+}
+
+export type NormalizedListen = { listenedAt: Date; trackName: string; artistName: string; releaseName: string | null; recordingMbid: string | null; durationMs: number | null; dedupeKey: string };
+
+export type ListenBrainzListenPage = {
+  listens: NormalizedListen[];
+  scanned: number;
+  oldestTimestamp: number | null;
+};
+
+/**
+ * Fetch one descending page of public listens. `maxTimestamp` is exclusive,
+ * which makes the oldest event in a page a durable cursor for the next one.
+ */
+export async function getListenBrainzListenPage(
+  username: string,
+  { count = 100, maxTimestamp }: { count?: number; maxTimestamp?: number } = {},
+): Promise<ListenBrainzListenPage> {
+  const params = new URLSearchParams({ count: String(Math.min(Math.max(count, 1), 1000)) });
+  if (maxTimestamp) params.set("max_ts", String(Math.floor(maxTimestamp)));
+  const response = await fetch(`${BASE_URL}/user/${encodeURIComponent(username)}/listens?${params}`, { headers: { "User-Agent": USER_AGENT, Accept: "application/json" }, cache: "no-store" });
+  if (response.status === 404) throw new Error("Usuário não encontrado no ListenBrainz.");
+  if (response.status === 429) throw new Error("O ListenBrainz pediu uma pausa. Tente novamente em instantes.");
+  if (!response.ok) throw new Error("Não foi possível importar as escutas do ListenBrainz agora.");
+  const data = await response.json() as { payload?: { listens?: RawListen[] } };
+  const rawListens = data.payload?.listens ?? [];
+  const timestamps = rawListens.flatMap((listen) => typeof listen.listened_at === "number" ? [listen.listened_at] : []);
+  const listens = rawListens.flatMap((listen) => {
+    const metadata = listen.track_metadata;
+    if (!listen.listened_at || !metadata?.track_name || !metadata.artist_name) return [];
+    const recordingMbid = metadata.additional_info?.recording_mbid ?? null;
+    const duration = metadata.additional_info?.duration_ms;
+    const durationMs = typeof duration === "number" && duration > 0 ? Math.round(duration) : null;
+    const listenedAt = new Date(listen.listened_at * 1000);
+    return [{ listenedAt, trackName: metadata.track_name, artistName: metadata.artist_name, releaseName: metadata.release_name ?? null, recordingMbid, durationMs, dedupeKey: `${listen.listened_at}:${recordingMbid ?? metadata.track_name}:${metadata.artist_name}` }];
+  });
+  return { listens, scanned: rawListens.length, oldestTimestamp: timestamps.length ? Math.min(...timestamps) : null };
+}
+
+export async function getRecentListenBrainzListens(username: string): Promise<NormalizedListen[]> {
+  const page = await getListenBrainzListenPage(username, { count: 100 });
+  return page.listens;
+}

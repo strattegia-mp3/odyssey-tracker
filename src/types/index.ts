@@ -1,0 +1,437 @@
+// =============================================================================
+// ODYSSEY TRACKER — COMPLETE TYPE DEFINITIONS v2
+// =============================================================================
+
+import type { DefaultSession } from "next-auth";
+
+// ---------------------------------------------------------------------------
+// NEXTAUTH SESSION / JWT AUGMENTATION
+// Extends the default types so TypeScript knows about our custom fields.
+// ---------------------------------------------------------------------------
+
+declare module "next-auth" {
+  interface Session extends DefaultSession {
+    user: {
+      id: string;
+      spotifyId: string | null;
+      lastFmUsername: string | null;
+      lastFmConnected: boolean;
+      spotifyProduct: string | null;
+      /** true se o usuário já passou pela tela de onboarding (vincular/pular Last.fm) */
+      onboardingCompleted: boolean;
+    } & DefaultSession["user"];
+    /** Spotify access token — forwarded to client for direct API calls if needed */
+    spotifyAccessToken?: string;
+    error?: "RefreshAccessTokenError";
+  }
+
+  interface User {
+    spotifyId?: string | null;
+    lastFmUsername?: string | null;
+    spotifyProduct?: string | null;
+  }
+}
+
+declare module "next-auth/jwt" {
+  interface JWT {
+    spotifyAccessToken?: string;
+    spotifyRefreshToken?: string;
+    spotifyAccessTokenExpiresAt?: number; // Unix timestamp ms
+    spotifyId?: string;
+    lastFmUsername: string | null;
+    spotifyProduct: string | null;
+    /** true se o usuário já passou pela tela de onboarding */
+    onboardingCompleted: boolean;
+    error?: "RefreshAccessTokenError";
+  }
+}
+
+// ---------------------------------------------------------------------------
+// LANGUAGE & INTERNATIONALISATION
+// ---------------------------------------------------------------------------
+
+export type SupportedLocale = "pt-BR" | "en-US";
+
+export interface LanguageDictionary {
+  nav: {
+    brand: string;
+    tagline: string;
+    toggleTheme: string;
+    toggleLanguage: string;
+    dashboard: string;
+    profile: string;
+    signOut: string;
+  };
+  auth: {
+    loginTitle: string;
+    loginSubtitle: string;
+    loginButton: string;
+    loginFooter: string;
+    connecting: string;
+    loginError: string;
+    lastFmConnect: string;
+    lastFmConnected: string;
+    lastFmOptional: string;
+    lastFmDisconnect: string;
+    lastFmUsernameLabel: string;
+    lastFmUsernamePlaceholder: string;
+    lastFmSave: string;
+  };
+  hero: {
+    greeting: string;
+    subheading: string;
+    lastSync: string;
+    syncNow: string;
+    syncing: string;
+    syncError: string;
+    neverSynced: string;
+  };
+  stats: {
+    totalEpicTime: string;
+    totalEpicTimeUnit: string;
+    epicTracksPlayed: string;
+    longestSession: string;
+    longestSessionUnit: string;
+    favoriteEpicArtist: string;
+    avgTrackLength: string;
+    avgTrackLengthUnit: string;
+    completionRate: string;
+  };
+  tracks: {
+    sectionTitle: string;
+    sectionSubtitle: string;
+    columnTitle: string;
+    columnArtist: string;
+    columnAlbum: string;
+    columnDuration: string;
+    columnPlays: string;
+    emptyState: string;
+    loadingState: string;
+    viewAll: string;
+    noEpicYet: string;
+  };
+  timeline: {
+    sectionTitle: string;
+    sectionSubtitle: string;
+    filterWeek: string;
+    filterMonth: string;
+    filterYear: string;
+    hoursLabel: string;
+    tooltipPlays: string;
+    noData: string;
+  };
+  artists: {
+    sectionTitle: string;
+    sectionSubtitle: string;
+    playsLabel: string;
+    hoursLabel: string;
+  };
+  nowPlaying: {
+    label: string;
+    notPlaying: string;
+    epicBadge: string;
+    openSpotify: string;
+  };
+  shared: {
+    loading: string;
+    error: string;
+    retry: string;
+    minutes: string;
+    hours: string;
+    plays: string;
+    rank: string;
+    noData: string;
+    connectSpotify: string;
+    connectLastFm: string;
+    optional: string;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// SPOTIFY API TYPES
+// ---------------------------------------------------------------------------
+
+export interface SpotifyImage {
+  url: string;
+  height: number | null;
+  width: number | null;
+}
+
+export interface SpotifyArtistSimple {
+  id: string;
+  name: string;
+  external_urls: { spotify: string };
+}
+
+export interface SpotifyAlbumSimple {
+  id: string;
+  name: string;
+  album_type: "album" | "single" | "compilation";
+  release_date: string;
+  images: SpotifyImage[];
+  external_urls: { spotify: string };
+  artists: SpotifyArtistSimple[];
+}
+
+export interface SpotifyTrackFull {
+  id: string;
+  name: string;
+  duration_ms: number;
+  explicit: boolean;
+  popularity: number;
+  preview_url: string | null;
+  track_number: number;
+  disc_number: number;
+  artists: SpotifyArtistSimple[];
+  album: SpotifyAlbumSimple;
+  external_urls: { spotify: string };
+  is_playable?: boolean;
+  is_local?: boolean;
+}
+
+export interface SpotifyCurrentlyPlaying {
+  is_playing: boolean;
+  progress_ms: number | null;
+  item: SpotifyTrackFull | null;
+  timestamp: number;
+  context: {
+    type: "album" | "artist" | "playlist";
+    href: string;
+    external_urls: { spotify: string };
+  } | null;
+}
+
+export interface SpotifyRecentlyPlayedItem {
+  track: SpotifyTrackFull;
+  played_at: string;
+  context: SpotifyCurrentlyPlaying["context"];
+}
+
+export interface SpotifyRecentlyPlayed {
+  items: SpotifyRecentlyPlayedItem[];
+  cursors: { after: string; before: string };
+  next: string | null;
+  limit: number;
+}
+
+export interface SpotifyTopArtistFull {
+  id: string;
+  name: string;
+  genres: string[];
+  popularity: number;
+  followers: { total: number };
+  images: SpotifyImage[];
+  external_urls: { spotify: string };
+}
+
+export interface SpotifyTopTracksResponse {
+  items: SpotifyTrackFull[];
+  total: number;
+  limit: number;
+  offset: number;
+  next: string | null;
+  previous: string | null;
+}
+
+export interface SpotifyTopArtistsResponse {
+  items: SpotifyTopArtistFull[];
+  total: number;
+  limit: number;
+  offset: number;
+  next: string | null;
+}
+
+export interface SpotifyUserProfile {
+  id: string;
+  display_name: string | null;
+  email: string;
+  country: string;
+  product: string;
+  images: SpotifyImage[];
+  followers: { total: number };
+  external_urls: { spotify: string };
+}
+
+// ---------------------------------------------------------------------------
+// LAST.FM API TYPES
+// ---------------------------------------------------------------------------
+
+export interface LastFmImage {
+  "#text": string;
+  size: "small" | "medium" | "large" | "extralarge" | "mega" | "";
+}
+
+export interface LastFmTrack {
+  name: string;
+  mbid: string;
+  url: string;
+  duration: string;
+  playcount: string;
+  listeners: string;
+  artist: { name: string; mbid: string; url: string };
+  album?: {
+    artist: string;
+    title: string;
+    mbid: string;
+    url: string;
+    image: LastFmImage[];
+  };
+  image: LastFmImage[];
+  "@attr"?: { rank?: string; nowplaying?: "true" };
+}
+
+export interface LastFmArtist {
+  name: string;
+  mbid: string;
+  url: string;
+  playcount: string;
+  listeners: string;
+  image: LastFmImage[];
+  "@attr"?: { rank?: string };
+}
+
+export interface LastFmRecentTrackItem extends LastFmTrack {
+  date?: { uts: string; "#text": string };
+  "@attr"?: { nowplaying: "true" };
+}
+
+export interface LastFmUserInfo {
+  name: string;
+  realname: string;
+  url: string;
+  image: LastFmImage[];
+  playcount: string;
+  registered: { "#text": string; unixtime: string };
+}
+
+// ---------------------------------------------------------------------------
+// APPLICATION DOMAIN TYPES
+// ---------------------------------------------------------------------------
+
+/** Minimum duration to qualify as "epic". Exported so it's the single source of truth. */
+export const EPIC_TRACK_THRESHOLD_MS = 8 * 60 * 1000; // 8 minutes
+
+/** Normalised track enriched with Odyssey stats. */
+export interface Track {
+  id: string;
+  title: string;
+  artist: string;
+  artistId?: string;
+  album: string;
+  albumId?: string;
+  albumArt: string | null;
+  durationMs: number;
+  durationFormatted: string;
+  isEpic: boolean;
+  playCount: number;
+  completedPlays: number;
+  totalTimeListenedMs: number;
+  lastPlayedAt: string | null;
+  spotifyUrl?: string;
+  lastFmUrl?: string;
+  previewUrl?: string | null;
+  progressMs?: number;
+  progressPercent?: number;
+}
+
+/** Artist with aggregated stats. */
+export interface Artist {
+  id: string;
+  name: string;
+  imageUrl: string | null;
+  genres: string[];
+  totalPlayCount: number;
+  totalEpicPlayCount: number;
+  totalListeningTimeMs: number;
+  epicListeningTimeMs: number;
+  spotifyUrl?: string;
+  lastFmUrl?: string;
+  rank?: number;
+}
+
+/** Global dashboard stats. */
+export interface OdysseyStats {
+  totalEpicListeningTimeMs: number;
+  totalEpicTracksPlayed: number;
+  longestEpicSessionMs: number;
+  favoriteEpicArtist: string | null;
+  averageEpicTrackLengthMs: number;
+  epicCompletionRate: number; // 0–1
+  lastSyncedAt: string | null;
+}
+
+/** A single timeline data point. */
+export interface TimelineDataPoint {
+  date: string; // "YYYY-MM-DD"
+  epicMinutes: number;
+  totalMinutes: number;
+  epicPlays: number;
+}
+
+export type TimelineFilter = "week" | "month" | "year";
+
+/** Full dashboard payload returned by /api/dashboard. */
+export interface DashboardData {
+  stats: OdysseyStats;
+  topEpicTracks: Track[];
+  topArtists: Artist[];
+  recentEpicTracks: Track[];
+  timeline: TimelineDataPoint[];
+  currentlyPlaying: Track | null;
+  /** Identifies whether metrics are built from normalized scrobbles or legacy Spotify data. */
+  dataSource?: "listenbrainz" | "legacy";
+}
+
+// ---------------------------------------------------------------------------
+// LAST.FM LINK — shape returned by /api/lastfm/connect
+// ---------------------------------------------------------------------------
+
+export interface LastFmLinkPayload {
+  username: string;
+}
+
+export interface LastFmLinkResult {
+  success: boolean;
+  username?: string;
+  error?: string;
+}
+
+// ---------------------------------------------------------------------------
+// API RESPONSE WRAPPERS
+// ---------------------------------------------------------------------------
+
+export type ApiSuccess<T> = { ok: true; data: T };
+export type ApiError = { ok: false; error: string; status?: number };
+export type ApiResult<T> = ApiSuccess<T> | ApiError;
+
+// ---------------------------------------------------------------------------
+// UI / STATE TYPES
+// ---------------------------------------------------------------------------
+
+export type Theme = "dark" | "light";
+
+export interface ThemeContextValue {
+  theme: Theme;
+  toggleTheme: () => void;
+}
+
+export interface LanguageContextValue {
+  locale: SupportedLocale;
+  dict: LanguageDictionary;
+  toggleLocale: () => void;
+}
+
+export type LoadingState = "idle" | "loading" | "success" | "error";
+
+export interface AsyncState<T> {
+  data: T | null;
+  status: LoadingState;
+  error: string | null;
+}
+
+// Sync status passed around the dashboard
+export interface SyncState {
+  isSyncing: boolean;
+  lastSyncedAt: string | null;
+  error: string | null;
+}

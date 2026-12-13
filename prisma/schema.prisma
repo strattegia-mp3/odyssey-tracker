@@ -1,0 +1,383 @@
+// =============================================================================
+// ODYSSEY TRACKER — PRISMA SCHEMA
+// Database: PostgreSQL via Supabase
+// Auth adapter: @auth/prisma-adapter (NextAuth v5)
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma/client"
+}
+
+datasource db {
+  provider  = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// NEXTAUTH REQUIRED TABLES
+// These follow the exact shape required by @auth/prisma-adapter
+// ---------------------------------------------------------------------------
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  // Spotify-specific fields stored for later API calls
+  spotifyTokenExpiresAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ---------------------------------------------------------------------------
+// USER
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Spotify profile data (populated on first login)
+  spotifyId          String?  @unique
+  spotifyDisplayName String?
+  spotifyCountry     String?
+  spotifyProduct     String?  // "premium" | "free" | "open"
+
+  // Last.fm connection (optional — offered right after Spotify login)
+  lastFmUsername     String?  @unique
+  lastFmConnectedAt  DateTime?
+  lastFmSessionKey   String?  @db.Text // Encrypted Last.fm session key
+
+  // Onboarding: marca quando o usuário passou pela tela de
+  // vinculação do Last.fm (aceitando ou pulando). Usado para
+  // decidir se /onboarding deve ser exibido após o login.
+  onboardingCompletedAt DateTime?
+
+  // Sync state
+  lastSyncedAt       DateTime?
+  syncStatus         SyncStatus @default(IDLE)
+
+  // Relations
+  accounts Account[]
+  sessions Session[]
+  tracks   UserTrack[]
+  artists  UserArtist[]
+  sessions_ ListeningSession[]
+  syncLogs SyncLog[]
+  listenBrainzSources ListenBrainzSource[]
+  listenBrainzListens ListenBrainzListen[]
+
+  @@index([spotifyId])
+  @@index([lastFmUsername])
+}
+
+// ---------------------------------------------------------------------------
+// LISTENBRAINZ SOURCE
+// A source stores only the public username. Private user tokens are never
+// persisted; they may be used later only for one-off, user-authorized exports.
+// ---------------------------------------------------------------------------
+
+model ListenBrainzSource {
+  id              String   @id @default(cuid())
+  userId          String
+  username        String
+  connectedAt     DateTime @default(now())
+  lastPreviewedAt DateTime?
+  lastImportedAt  DateTime?
+  lastError       String?  @db.Text
+  // Full-history import checkpoint. `historyImportCursor` is the exclusive
+  // ListenBrainz max_ts for the next older page, so imports resume safely.
+  historyImportCursor    Int?
+  historyImportComplete  Boolean @default(false)
+  historyImportedCount   Int     @default(0)
+  historyScannedCount    Int     @default(0)
+  totalListensEstimate   Int?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listens ListenBrainzListen[]
+
+  @@unique([userId, username])
+  @@index([userId])
+  @@index([username])
+}
+
+model ListenBrainzListen {
+  id            String   @id @default(cuid())
+  userId        String
+  sourceId      String
+  dedupeKey     String
+  listenedAt    DateTime
+  trackName     String
+  artistName    String
+  releaseName   String?
+  recordingMbid String?
+  durationMs    Int?
+  createdAt     DateTime @default(now())
+
+  user   User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source ListenBrainzSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, dedupeKey])
+  @@index([userId, listenedAt])
+  @@index([sourceId, listenedAt])
+}
+
+enum SyncStatus {
+  IDLE
+  SYNCING
+  ERROR
+}
+
+// ---------------------------------------------------------------------------
+// TRACK CATALOGUE
+// Normalised track data from Spotify (canonical source)
+// ---------------------------------------------------------------------------
+
+model Track {
+  id           String @id @default(cuid())
+  spotifyId    String @unique
+  lastFmMbid   String? @unique // MusicBrainz ID from Last.fm
+
+  title        String
+  durationMs   Int
+  isEpic       Boolean @default(false) // durationMs >= EPIC_THRESHOLD (8 min)
+  explicit     Boolean @default(false)
+  popularity   Int?
+  previewUrl   String?
+  spotifyUrl   String
+  lastFmUrl    String?
+
+  // Album
+  albumId      String?
+  album        Album?  @relation(fields: [albumId], references: [id])
+
+  // Artists (many-to-many)
+  artists      TrackArtist[]
+
+  // User listening data
+  userTracks   UserTrack[]
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([spotifyId])
+  @@index([isEpic])
+  @@index([durationMs])
+}
+
+// ---------------------------------------------------------------------------
+// ALBUM
+// ---------------------------------------------------------------------------
+
+model Album {
+  id          String @id @default(cuid())
+  spotifyId   String @unique
+  name        String
+  albumType   String // "album" | "single" | "compilation"
+  releaseDate String
+  imageUrl    String?
+  spotifyUrl  String
+
+  tracks  Track[]
+  artists AlbumArtist[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([spotifyId])
+}
+
+// ---------------------------------------------------------------------------
+// ARTIST
+// ---------------------------------------------------------------------------
+
+model Artist {
+  id         String @id @default(cuid())
+  spotifyId  String @unique
+  lastFmMbid String?
+
+  name       String
+  imageUrl   String?
+  genres     String[] // PostgreSQL array
+  popularity Int?
+  followers  Int?
+  spotifyUrl String
+  lastFmUrl  String?
+
+  tracks      TrackArtist[]
+  albums      AlbumArtist[]
+  userArtists UserArtist[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([spotifyId])
+}
+
+// ---------------------------------------------------------------------------
+// JOIN TABLES
+// ---------------------------------------------------------------------------
+
+model TrackArtist {
+  trackId  String
+  artistId String
+  isPrimary Boolean @default(false)
+
+  track  Track  @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@id([trackId, artistId])
+}
+
+model AlbumArtist {
+  albumId  String
+  artistId String
+
+  album  Album  @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@id([albumId, artistId])
+}
+
+// ---------------------------------------------------------------------------
+// USER TRACK — Listening stats per user per track
+// ---------------------------------------------------------------------------
+
+model UserTrack {
+  id        String @id @default(cuid())
+  userId    String
+  trackId   String
+
+  playCount            Int      @default(0)
+  totalListeningTimeMs BigInt   @default(0)
+  completedPlays       Int      @default(0) // Plays past 90% completion
+  lastPlayedAt         DateTime?
+
+  // Source breakdown
+  spotifyPlayCount Int @default(0)
+  lastFmPlayCount  Int @default(0)
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  track Track @relation(fields: [trackId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, trackId])
+  @@index([userId])
+  @@index([trackId])
+  @@index([userId, lastPlayedAt])
+}
+
+// ---------------------------------------------------------------------------
+// USER ARTIST — Listening stats per user per artist
+// ---------------------------------------------------------------------------
+
+model UserArtist {
+  id       String @id @default(cuid())
+  userId   String
+  artistId String
+
+  totalPlayCount      Int    @default(0)
+  epicPlayCount       Int    @default(0)
+  totalListeningTimeMs BigInt @default(0)
+  epicListeningTimeMs  BigInt @default(0)
+  rank                Int?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  artist Artist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, artistId])
+  @@index([userId])
+  @@index([userId, epicPlayCount(sort: Desc)])
+}
+
+// ---------------------------------------------------------------------------
+// LISTENING SESSION — Aggregated daily activity
+// ---------------------------------------------------------------------------
+
+model ListeningSession {
+  id     String @id @default(cuid())
+  userId String
+
+  date             DateTime @db.Date // "YYYY-MM-DD" — one row per day per user
+  epicMinutes      Int      @default(0)
+  totalMinutes     Int      @default(0)
+  epicPlays        Int      @default(0)
+  totalPlays       Int      @default(0)
+  longestEpicTrackMs Int    @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId, date])
+}
+
+// ---------------------------------------------------------------------------
+// SYNC LOG — Audit trail for data synchronisation jobs
+// ---------------------------------------------------------------------------
+
+model SyncLog {
+  id     String @id @default(cuid())
+  userId String
+
+  source    SyncSource
+  status    SyncJobStatus
+  startedAt DateTime      @default(now())
+  endedAt   DateTime?
+  tracksProcessed Int     @default(0)
+  error     String?       @db.Text
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startedAt])
+}
+
+enum SyncSource {
+  SPOTIFY
+  LASTFM
+  COMBINED
+}
+
+enum SyncJobStatus {
+  RUNNING
+  SUCCESS
+  FAILED
+}

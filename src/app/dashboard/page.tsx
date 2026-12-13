@@ -1,0 +1,1112 @@
+"use client";
+
+// =============================================================================
+// ODYSSEY TRACKER — DASHBOARD PAGE v2
+// • Authenticated (redirects to /login if no session)
+// • Real data via SWR from /api/dashboard
+// • Now playing polls /api/spotify/now-playing every 15s
+// • Sync button triggers /api/sync
+// =============================================================================
+
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
+import { motion, AnimatePresence, type Variants } from "framer-motion";
+import {
+  Clock,
+  Disc3,
+  Zap,
+  Trophy,
+  Timer,
+  CheckCircle2,
+  TrendingUp,
+  Music,
+  PlayCircle,
+  Pause,
+  ChevronRight,
+  Flame,
+  Star,
+  Database,
+} from "lucide-react";
+
+import { Header } from "@/components/ThemeLanguageToggle";
+import { SyncProgressBanner } from "@/components/dashboard/SyncProgressBanner";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { useDashboard, useNowPlaying, useSync } from "@/hooks/useOdyssey";
+import type {
+  OdysseyStats,
+  Track,
+  Artist,
+  TimelineDataPoint,
+  TimelineFilter,
+} from "@/types";
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function msToHours(ms: number): string {
+  return (ms / 3_600_000).toFixed(0);
+}
+function msToMinutes(ms: number): string {
+  return (ms / 60_000).toFixed(0);
+}
+function formatRelative(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const m = Math.floor(diff / 60000);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+// ---------------------------------------------------------------------------
+// Animation variants
+// ---------------------------------------------------------------------------
+
+const fadeUp: Variants = {
+  hidden: { opacity: 0, y: 22 },
+  visible: (i = 0) => ({
+    opacity: 1,
+    y: 0,
+    transition: { delay: i * 0.06, duration: 0.5, ease: [0.16, 1, 0.3, 1] },
+  }),
+};
+
+const stagger: Variants = {
+  hidden: {},
+  visible: { transition: { staggerChildren: 0.065, delayChildren: 0.05 } },
+};
+
+// ---------------------------------------------------------------------------
+// StatCard
+// ---------------------------------------------------------------------------
+
+interface StatCardProps {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  unit?: string;
+  accent?: "purple" | "gold" | "neon";
+  index?: number;
+}
+
+function StatCard({
+  icon,
+  label,
+  value,
+  unit,
+  accent = "purple",
+  index = 0,
+}: StatCardProps) {
+  const glow = {
+    purple: "hover:shadow-[var(--shadow-glow-purple)]",
+    gold: "hover:shadow-[var(--shadow-glow-gold)]",
+    neon: "hover:shadow-[var(--shadow-glow-neon)]",
+  };
+  const iconStyle = {
+    purple: "from-violet-700/30 to-violet-900/10 text-violet-400",
+    gold: "from-amber-600/20 to-amber-900/5 text-amber-400",
+    neon: "from-sky-600/20 to-sky-900/5 text-sky-400",
+  };
+  return (
+    <motion.div
+      variants={fadeUp}
+      custom={index}
+      className={`glass-card p-5 flex flex-col gap-3 cursor-default ${glow[accent]}`}
+    >
+      <div
+        className={`w-9 h-9 rounded-xl flex items-center justify-center bg-gradient-to-br ${iconStyle[accent]} border border-white/5`}
+      >
+        {icon}
+      </div>
+      <p className="text-xs text-[var(--text-secondary)] tracking-wider uppercase font-medium leading-none">
+        {label}
+      </p>
+      <div className="flex items-baseline gap-1.5">
+        <span className="font-stat text-3xl font-bold text-[var(--text-primary)] leading-none tabular-nums">
+          {value}
+        </span>
+        {unit && (
+          <span className="text-xs text-[var(--text-secondary)] font-medium">
+            {unit}
+          </span>
+        )}
+      </div>
+    </motion.div>
+  );
+}
+
+// Skeleton variant of StatCard
+function StatCardSkeleton() {
+  return (
+    <div className="glass-card p-5 flex flex-col gap-3">
+      <div className="skeleton w-9 h-9 rounded-xl" />
+      <div className="skeleton h-3 w-24 rounded" />
+      <div className="skeleton h-8 w-16 rounded" />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// TrackRow
+// ---------------------------------------------------------------------------
+
+function TrackRow({
+  track,
+  rank,
+  index,
+}: {
+  track: Track;
+  rank: number;
+  index: number;
+}) {
+  return (
+    <motion.div
+      variants={fadeUp}
+      custom={index}
+      className="track-row group grid grid-cols-[2rem_1fr_auto_auto_auto] sm:grid-cols-[2rem_1fr_1fr_auto_auto_auto] items-center gap-3 sm:gap-4 px-4 py-3 rounded-xl border border-transparent hover:border-[var(--border-subtle)]"
+    >
+      <span className="font-stat text-xs text-[var(--text-tertiary)] text-right tabular-nums">
+        {rank}
+      </span>
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-9 h-9 rounded-lg shrink-0 overflow-hidden bg-gradient-to-br from-violet-900/40 to-slate-800/40 border border-[var(--border-subtle)] flex items-center justify-center group-hover:shadow-[var(--shadow-glow-purple)] transition-shadow duration-200">
+          {track.albumArt ? (
+            <img
+              src={track.albumArt}
+              alt={track.album}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <Music size={14} className="text-[var(--text-tertiary)]" />
+          )}
+        </div>
+        <div className="min-w-0">
+          {track.spotifyUrl ? (
+            <a
+              href={track.spotifyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sm font-medium text-[var(--text-primary)] truncate leading-snug block hover:text-[var(--text-accent)] transition-colors"
+            >
+              {track.title}
+            </a>
+          ) : (
+            <p className="text-sm font-medium text-[var(--text-primary)] truncate leading-snug">
+              {track.title}
+            </p>
+          )}
+          <p className="text-xs text-[var(--text-secondary)] truncate">
+            {track.artist}
+          </p>
+        </div>
+      </div>
+      <p className="hidden sm:block text-xs text-[var(--text-tertiary)] truncate">
+        {track.album}
+      </p>
+      <span className="font-stat text-xs text-[var(--text-accent)] tabular-nums">
+        {track.durationFormatted}
+      </span>
+      <span className="font-stat text-xs text-[var(--text-secondary)] tabular-nums hidden sm:block">
+        ×{track.playCount}
+      </span>
+      {track.isEpic && (
+        <span className="badge-epic">
+          <Flame size={8} />
+          Epic
+        </span>
+      )}
+    </motion.div>
+  );
+}
+
+function TrackSkeleton() {
+  return (
+    <div className="flex items-center gap-4 px-4 py-3">
+      <div className="skeleton w-6 h-4 rounded" />
+      <div className="skeleton w-9 h-9 rounded-lg shrink-0" />
+      <div className="flex-1 min-w-0 space-y-2">
+        <div className="skeleton h-3 w-40 rounded" />
+        <div className="skeleton h-2.5 w-24 rounded" />
+      </div>
+      <div className="skeleton h-3 w-10 rounded" />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ArtistCard
+// ---------------------------------------------------------------------------
+
+function ArtistCard({ artist, index }: { artist: Artist; index: number }) {
+  const rankColors = [
+    "text-amber-400",
+    "text-slate-300",
+    "text-amber-700",
+    "text-[var(--text-tertiary)]",
+  ];
+  return (
+    <motion.div
+      variants={fadeUp}
+      custom={index}
+      className="glass-card p-4 flex items-center gap-4"
+    >
+      <span
+        className={`font-display text-2xl font-bold ${rankColors[index] ?? rankColors[3]} w-8 text-center shrink-0`}
+      >
+        {artist.rank}
+      </span>
+      <div className="w-11 h-11 rounded-full shrink-0 bg-gradient-to-br from-violet-800/50 to-slate-700/30 border-2 border-[var(--border-accent)] overflow-hidden flex items-center justify-center shadow-[var(--shadow-glow-purple)]">
+        {artist.imageUrl ? (
+          <img
+            src={artist.imageUrl}
+            alt={artist.name}
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <Star size={16} className="text-[var(--text-accent)]" />
+        )}
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="font-semibold text-sm text-[var(--text-primary)] truncate leading-snug">
+          {artist.name}
+        </p>
+        <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
+          {artist.totalEpicPlayCount} epic plays
+        </p>
+      </div>
+      <div className="text-right shrink-0">
+        <p className="font-stat text-lg font-bold text-[var(--text-accent)] tabular-nums leading-none">
+          {msToHours(artist.epicListeningTimeMs)}
+          <span className="text-xs text-[var(--text-secondary)] ml-0.5 font-normal">
+            h
+          </span>
+        </p>
+        <p className="text-xs text-[var(--text-tertiary)]">epic</p>
+      </div>
+    </motion.div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Timeline Chart — with real temporal filtering on 365-day data
+// ---------------------------------------------------------------------------
+
+function TimelineChart({
+  data,
+  filter,
+  onFilterChange,
+}: {
+  data: TimelineDataPoint[];
+  filter: TimelineFilter;
+  onFilterChange: (f: TimelineFilter) => void;
+}) {
+  const { dict } = useLanguage();
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  const filters: TimelineFilter[] = ["week", "month", "year"];
+  const filterLabels: Record<TimelineFilter, string> = {
+    week: dict.timeline.filterWeek,
+    month: dict.timeline.filterMonth,
+    year: dict.timeline.filterYear,
+  };
+
+  // ── Filtro temporal real ─────────────────────────────────────────────────
+  // O DB entrega 365 dias; aqui cortamos pela janela selecionada.
+  const windowMs: Record<TimelineFilter, number> = {
+    week: 7 * 24 * 60 * 60 * 1000,
+    month: 30 * 24 * 60 * 60 * 1000,
+    year: 365 * 24 * 60 * 60 * 1000,
+  };
+  // eslint-disable-next-line react-hooks/purity
+  const cutoff = Date.now() - windowMs[filter];
+  const filtered = data.filter(
+    (d) => new Date(d.date + "T12:00:00Z").getTime() >= cutoff,
+  );
+
+  // Para o filtro "ano" com muitos pontos, agregar por semana para legibilidade
+  function aggregateByWeek(days: TimelineDataPoint[]): TimelineDataPoint[] {
+    const weekMap = new Map<string, TimelineDataPoint>();
+    for (const d of days) {
+      const dt = new Date(d.date + "T12:00:00Z");
+      const dow = dt.getUTCDay(); // 0=dom
+      const diffToMon = (dow + 6) % 7;
+      const mon = new Date(dt.getTime() - diffToMon * 86400000);
+      const key = mon.toISOString().split("T")[0]!;
+      const ex = weekMap.get(key) ?? {
+        date: key,
+        epicMinutes: 0,
+        totalMinutes: 0,
+        epicPlays: 0,
+      };
+      weekMap.set(key, {
+        date: key,
+        epicMinutes: ex.epicMinutes + d.epicMinutes,
+        totalMinutes: ex.totalMinutes + d.totalMinutes,
+        epicPlays: ex.epicPlays + d.epicPlays,
+      });
+    }
+    return Array.from(weekMap.values()).sort((a, b) =>
+      a.date.localeCompare(b.date),
+    );
+  }
+
+  const chartData =
+    filter === "year" && filtered.length > 31
+      ? aggregateByWeek(filtered)
+      : filtered;
+
+  const maxMin = Math.max(...chartData.map((d) => d.epicMinutes), 1);
+
+  // Label do eixo X adaptável ao filtro
+  function xLabel(dateStr: string, idx: number, total: number): string {
+    const dt = new Date(dateStr + "T12:00:00Z");
+    if (filter === "week") {
+      return dt
+        .toLocaleDateString("pt-BR", { weekday: "short" })
+        .replace(".", "");
+    }
+    if (filter === "month") {
+      const day = dt.getUTCDate();
+      // mostrar apenas dias múltiplos de 5 (ou primeiros e últimos) para não amontoar
+      if (day === 1 || day % 5 === 0 || idx === total - 1) return String(day);
+      return "";
+    }
+    // year / aggregated by week → mostrar mês
+    const isFirst = idx === 0;
+    const prevDate =
+      idx > 0 ? new Date(chartData[idx - 1]!.date + "T12:00:00Z") : null;
+    const isNewMonth = !prevDate || prevDate.getUTCMonth() !== dt.getUTCMonth();
+    if (isFirst || isNewMonth) {
+      return dt
+        .toLocaleDateString("pt-BR", { month: "short" })
+        .replace(".", "");
+    }
+    return "";
+  }
+
+  // Empty state
+  if (data.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center h-32 text-[var(--text-tertiary)] text-sm gap-2">
+        <TrendingUp size={24} className="opacity-30" />
+        <span>{dict.timeline.noData}</span>
+        <span className="text-xs opacity-60">
+          Sincronize sua conta para ver os dados
+        </span>
+      </div>
+    );
+  }
+
+  if (chartData.length === 0) {
+    return (
+      <>
+        {/* Filter pills */}
+        <div className="flex gap-1 p-1 bg-[var(--bg-elevated)] rounded-xl w-fit border border-[var(--border-subtle)] mb-5">
+          {filters.map((f) => (
+            <button
+              key={f}
+              onClick={() => onFilterChange(f)}
+              className="relative px-4 py-1.5 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            >
+              {filter === f && (
+                <motion.span
+                  layoutId="timeline-pill"
+                  className="absolute inset-0 bg-[var(--accent-primary)] rounded-lg"
+                  transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                />
+              )}
+              <span
+                className={`relative z-10 ${filter === f ? "text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}
+              >
+                {filterLabels[f]}
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="text-center py-6 text-[var(--text-tertiary)] text-sm">
+          Sem dados para este período — tente sincronizar novamente
+        </div>
+      </>
+    );
+  }
+
+  const totalEpicMinInPeriod = chartData.reduce((s, d) => s + d.epicMinutes, 0);
+
+  return (
+    <div className="space-y-5">
+      {/* Filter + summary */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-1 p-1 bg-[var(--bg-elevated)] rounded-xl border border-[var(--border-subtle)]">
+          {filters.map((f) => (
+            <button
+              key={f}
+              onClick={() => onFilterChange(f)}
+              className="relative px-4 py-1.5 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            >
+              {filter === f && (
+                <motion.span
+                  layoutId="timeline-pill"
+                  className="absolute inset-0 bg-[var(--accent-primary)] rounded-lg"
+                  transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                />
+              )}
+              <span
+                className={`relative z-10 ${filter === f ? "text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}
+              >
+                {filterLabels[f]}
+              </span>
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-[var(--text-tertiary)]">
+          <span className="font-stat text-[var(--text-accent)] font-semibold">
+            {(totalEpicMinInPeriod / 60).toFixed(1)}h
+          </span>{" "}
+          épicas no período
+        </span>
+      </div>
+
+      {/* Bars */}
+      <div className="relative flex items-end gap-0.5 sm:gap-1 h-36">
+        {chartData.map((point, i) => {
+          const epicPct = (point.epicMinutes / maxMin) * 100;
+          const totalPct = Math.min(
+            (point.totalMinutes / (maxMin * 1.4)) * 100,
+            100,
+          );
+          const isHov = hoveredIdx === i;
+          const label = xLabel(point.date, i, chartData.length);
+
+          return (
+            <div
+              key={point.date}
+              className="flex-1 flex flex-col items-center gap-1 group cursor-default min-w-0"
+              onMouseEnter={() => setHoveredIdx(i)}
+              onMouseLeave={() => setHoveredIdx(null)}
+            >
+              {/* Tooltip */}
+              <AnimatePresence>
+                {isHov && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 4, scale: 0.95 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.12 }}
+                    className="absolute bottom-[calc(100%+4px)] z-20 bg-[var(--bg-elevated)] border border-[var(--border-default)] rounded-xl px-2.5 py-2 text-xs whitespace-nowrap shadow-lg pointer-events-none"
+                    style={{
+                      left: `${Math.min(Math.max((i / chartData.length) * 100, 2), 72)}%`,
+                      transform: "translateX(-50%)",
+                    }}
+                  >
+                    <p className="font-semibold text-[var(--text-primary)] mb-0.5">
+                      {point.date}
+                    </p>
+                    <p className="text-[var(--text-accent)]">
+                      {point.epicMinutes}min épicos · {point.epicPlays} plays
+                    </p>
+                    <p className="text-[var(--text-secondary)]">
+                      {point.totalMinutes}min total
+                    </p>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Bar area */}
+              <div className="w-full flex-1 flex items-end relative">
+                {/* Total bar (bg) */}
+                <div
+                  className="absolute bottom-0 left-0 right-0 rounded-t-sm bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition-all duration-150"
+                  style={{ height: `${totalPct.toFixed(1)}%` }}
+                />
+                {/* Epic bar */}
+                <motion.div
+                  className={`relative w-full rounded-t-sm transition-opacity duration-150 ${isHov ? "opacity-100" : "opacity-70"}`}
+                  style={{
+                    background:
+                      "linear-gradient(to top, var(--accent-primary), var(--accent-neon))",
+                  }}
+                  initial={{ height: "0%" }}
+                  animate={{ height: `${epicPct.toFixed(1)}%` }}
+                  transition={{
+                    delay: i * 0.02,
+                    duration: 0.5,
+                    ease: [0.16, 1, 0.3, 1],
+                  }}
+                />
+              </div>
+
+              {/* X-axis label */}
+              <span
+                className={`text-[0.6rem] font-stat min-h-[1em] leading-none transition-colors ${isHov ? "text-[var(--text-secondary)]" : "text-[var(--text-tertiary)]"}`}
+              >
+                {label}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Legend */}
+      <div className="flex items-center gap-4 text-xs text-[var(--text-tertiary)]">
+        <span className="flex items-center gap-1.5">
+          <span
+            className="w-3 h-2 rounded-sm inline-block"
+            style={{
+              background:
+                "linear-gradient(to right, var(--accent-primary), var(--accent-neon))",
+            }}
+          />
+          Épico
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="w-3 h-2 rounded-sm inline-block bg-[var(--bg-elevated)] border border-[var(--border-subtle)]" />
+          Total
+        </span>
+        <span className="ml-auto opacity-60">
+          {chartData.length} pontos · {filtered.length} dias
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Now Playing Widget
+// ---------------------------------------------------------------------------
+
+function NowPlayingWidget({ track }: { track: Track }) {
+  const { dict } = useLanguage();
+  const [playing, setPlaying] = useState(true);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 20 }}
+      transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+      className="fixed bottom-6 right-6 z-40 glass-card px-4 py-3 flex items-center gap-3 max-w-xs w-full shadow-[var(--shadow-glow-purple)] border-[var(--border-accent)]"
+    >
+      <div className="relative shrink-0">
+        <motion.div
+          animate={{ rotate: playing ? 360 : 0 }}
+          transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
+          className="w-10 h-10 rounded-full border-2 border-[var(--border-accent)] overflow-hidden flex items-center justify-center"
+          style={{
+            background: track.albumArt
+              ? "transparent"
+              : "linear-gradient(135deg, #4c1d95, #1e293b)",
+          }}
+        >
+          {track.albumArt ? (
+            <img
+              src={track.albumArt}
+              alt={track.album}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <Disc3 size={16} className="text-violet-300" />
+          )}
+        </motion.div>
+        <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-[var(--bg-surface)] pulse-ring" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-[0.6rem] text-[var(--text-tertiary)] uppercase tracking-widest font-medium">
+          {dict.nowPlaying.label}
+        </p>
+        <a
+          href={track.spotifyUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-xs font-semibold text-[var(--text-primary)] truncate leading-snug block hover:text-[var(--text-accent)] transition-colors"
+        >
+          {track.title}
+        </a>
+        <p className="text-[0.65rem] text-[var(--text-secondary)] truncate">
+          {track.artist}
+        </p>
+        <div className="progress-bar mt-1.5">
+          <div
+            className="progress-bar__fill"
+            style={{ width: `${track.progressPercent ?? 0}%` }}
+          />
+        </div>
+      </div>
+      <button
+        onClick={() => setPlaying((p) => !p)}
+        className="shrink-0 text-[var(--text-accent)] hover:text-white transition-colors"
+        aria-label={playing ? "Pause" : "Play"}
+      >
+        {playing ? <Pause size={18} /> : <PlayCircle size={18} />}
+      </button>
+      {track.isEpic && (
+        <span className="badge-epic absolute -top-2 -left-1 text-[0.55rem] px-1.5">
+          <Flame size={6} />
+          {dict.nowPlaying.epicBadge}
+        </span>
+      )}
+    </motion.div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// MAIN DASHBOARD PAGE
+// ---------------------------------------------------------------------------
+
+export default function DashboardPage() {
+  const { data: session, status } = useSession();
+  const router = useRouter();
+  const { dict } = useLanguage();
+  const [timelineFilter, setTimelineFilter] = useState<TimelineFilter>("week");
+
+  // Redirect if not authenticated
+  useEffect(() => {
+    if (status === "unauthenticated") router.replace("/login");
+  }, [status, router]);
+
+  // Data hooks
+  const { data: dashboard, isLoading, mutate } = useDashboard();
+  const hasSpotify = Boolean(session?.user?.spotifyId);
+  const { data: nowPlaying } = useNowPlaying(
+    hasSpotify && dashboard?.dataSource !== "listenbrainz",
+  );
+  const { triggerSync, isSyncing, syncError, lastSyncedAt, progress } = useSync(() => {
+    void mutate(); // Re-fetch dashboard after sync
+  });
+  const [isListenBrainzSyncing, setIsListenBrainzSyncing] = useState(false);
+  const [listenBrainzSyncError, setListenBrainzSyncError] = useState<string | null>(null);
+  const [listenBrainzLastSyncedAt, setListenBrainzLastSyncedAt] = useState<string | null>(null);
+
+  const syncListenBrainz = useCallback(async () => {
+    if (isListenBrainzSyncing) return;
+
+    setIsListenBrainzSyncing(true);
+    setListenBrainzSyncError(null);
+    try {
+      const sourcesResponse = await fetch("/api/sources/listenbrainz");
+      const sourcesJson = (await sourcesResponse.json()) as {
+        ok: boolean;
+        data?: Array<{ id: string }>;
+        error?: string;
+      };
+      if (!sourcesJson.ok) {
+        throw new Error(sourcesJson.error ?? "Não foi possível carregar suas fontes.");
+      }
+      if (!sourcesJson.data?.length) {
+        router.push("/sources");
+        return;
+      }
+
+      const results = await Promise.all(
+        sourcesJson.data.map(async (source) => {
+          const response = await fetch("/api/sources/listenbrainz/import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sourceId: source.id }),
+          });
+          const json = (await response.json()) as { ok: boolean; error?: string };
+          if (!json.ok) throw new Error(json.error ?? "Não foi possível importar as escutas.");
+        }),
+      );
+      await Promise.all(results);
+      setListenBrainzLastSyncedAt(new Date().toISOString());
+      await mutate();
+    } catch (error) {
+      setListenBrainzSyncError(
+        error instanceof Error ? error.message : "Não foi possível atualizar as escutas.",
+      );
+    } finally {
+      setIsListenBrainzSyncing(false);
+    }
+  }, [isListenBrainzSyncing, mutate, router]);
+
+  if (status === "loading" || status === "unauthenticated") {
+    return (
+      <div className="min-h-dvh bg-[var(--bg-base)] flex items-center justify-center">
+        <motion.div
+          animate={{ rotate: 360 }}
+          transition={{ duration: 1.2, repeat: Infinity, ease: "linear" }}
+        >
+          <Disc3 size={32} className="text-[var(--text-accent)]" />
+        </motion.div>
+      </div>
+    );
+  }
+
+  const stats: OdysseyStats | null = dashboard?.stats ?? null;
+  const tracks = dashboard?.topEpicTracks ?? [];
+  const artists = dashboard?.topArtists ?? [];
+  const timeline = dashboard?.timeline ?? [];
+  const displayName = session?.user?.name?.split(" ")[0] ?? "Traveller";
+  const isListenBrainzSource = dashboard?.dataSource === "listenbrainz";
+  const isListenBrainzMode = isListenBrainzSource || !hasSpotify;
+  const effectiveLastSync = isListenBrainzSource
+    ? listenBrainzLastSyncedAt ?? stats?.lastSyncedAt ?? null
+    : lastSyncedAt ?? stats?.lastSyncedAt ?? null;
+  const activeSync = isListenBrainzMode ? syncListenBrainz : triggerSync;
+  const activeIsSyncing = isListenBrainzMode ? isListenBrainzSyncing : isSyncing;
+  const activeSyncError = isListenBrainzMode ? listenBrainzSyncError : syncError;
+
+  // Stat card definitions (null stats → show skeleton)
+  const statCards = stats
+    ? [
+        {
+          icon: <Clock size={16} />,
+          label: dict.stats.totalEpicTime,
+          value: msToHours(stats.totalEpicListeningTimeMs),
+          unit: dict.stats.totalEpicTimeUnit,
+          accent: "gold" as const,
+        },
+        {
+          icon: <Disc3 size={16} />,
+          label: dict.stats.epicTracksPlayed,
+          value: stats.totalEpicTracksPlayed.toString(),
+          accent: "purple" as const,
+        },
+        {
+          icon: <Timer size={16} />,
+          label: dict.stats.longestSession,
+          value: msToMinutes(stats.longestEpicSessionMs),
+          unit: dict.stats.longestSessionUnit,
+          accent: "neon" as const,
+        },
+        {
+          icon: <Trophy size={16} />,
+          label: dict.stats.favoriteEpicArtist,
+          value: stats.favoriteEpicArtist ?? "—",
+          accent: "gold" as const,
+        },
+        {
+          icon: <Zap size={16} />,
+          label: dict.stats.avgTrackLength,
+          value: msToMinutes(stats.averageEpicTrackLengthMs),
+          unit: dict.stats.avgTrackLengthUnit,
+          accent: "neon" as const,
+        },
+        ...(isListenBrainzSource
+          ? []
+          : [
+              {
+                icon: <CheckCircle2 size={16} />,
+                label: dict.stats.completionRate,
+                value: `${(stats.epicCompletionRate * 100).toFixed(0)}`,
+                unit: "%",
+                accent: "purple" as const,
+              },
+            ]),
+      ]
+    : null;
+
+  return (
+    <div className="min-h-dvh bg-[var(--bg-base)]">
+      {/* Atmosphere */}
+      <div
+        className="fixed inset-0 pointer-events-none overflow-hidden z-0"
+        aria-hidden
+      >
+        <div
+          className="aura-blob aura-blob--purple"
+          style={{ width: 600, height: 600, top: "-10%", left: "-5%" }}
+        />
+        <div
+          className="aura-blob aura-blob--gold"
+          style={{ width: 400, height: 400, top: "30%", right: "-8%" }}
+        />
+        <div
+          className="aura-blob aura-blob--neon"
+          style={{ width: 350, height: 350, bottom: "10%", left: "30%" }}
+        />
+      </div>
+
+      {/* Header */}
+      <Header
+        syncState={{
+          isSyncing: activeIsSyncing,
+          lastSyncedAt: effectiveLastSync,
+          error: activeSyncError,
+        }}
+        onSync={activeSync}
+        syncLabel={isListenBrainzMode ? (isListenBrainzSource ? "Atualizar escutas" : "Conectar fonte") : undefined}
+        lastFmConnected={session?.user?.lastFmConnected ?? false}
+        lastFmUsername={session?.user?.lastFmUsername}
+      />
+
+      <main className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pb-24 pt-10 space-y-6">
+        {/* Banner de progresso de sincronização em tempo real (SSE) */}
+        {isListenBrainzMode ? (
+          (activeIsSyncing || activeSyncError) && (
+            <div
+              role="status"
+              className={`glass-card px-4 py-3 flex items-center gap-3 text-sm border ${activeSyncError ? "border-red-500/30 bg-red-500/5" : "border-[var(--border-accent)] bg-violet-500/5"}`}
+            >
+              <Database size={16} className={activeSyncError ? "text-red-400" : "text-[var(--text-accent)]"} />
+              <p className="flex-1 text-xs text-[var(--text-secondary)]">
+                {activeSyncError ?? "Importando as suas 100 escutas mais recentes do ListenBrainz..."}
+              </p>
+              {activeSyncError && (
+                <button onClick={syncListenBrainz} className="text-xs font-medium text-[var(--text-accent)] hover:underline">
+                  Tentar novamente
+                </button>
+              )}
+            </div>
+          )
+        ) : (
+          <SyncProgressBanner
+            isSyncing={isSyncing}
+            error={syncError}
+            progress={progress}
+            onRetry={triggerSync}
+          />
+        )}
+
+        <div className="space-y-12">
+        {/* HERO */}
+        <section>
+          <motion.div
+            initial={{ opacity: 0, y: 32 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+            className="mb-10"
+          >
+            <p className="text-sm text-[var(--text-secondary)] mb-1 tracking-wide">
+              {dict.hero.greeting}{" "}
+              <span className="text-[var(--text-accent)] font-semibold">
+                {displayName}
+              </span>
+            </p>
+            <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold text-[var(--text-primary)] leading-tight">
+              Sua <span className="text-gradient-gold">Odisseia</span>
+              <br />
+              Em Dados
+            </h1>
+            <p className="mt-3 text-sm text-[var(--text-secondary)] max-w-lg leading-relaxed">
+              {isListenBrainzSource
+                ? "Sua jornada é calculada a partir das escutas importadas do ListenBrainz. Apenas faixas com duração confirmada entram na Odisseia Épica."
+                : dict.hero.subheading}
+            </p>
+            <p className="mt-3 text-xs text-[var(--text-tertiary)] flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              {effectiveLastSync
+                ? `${dict.hero.lastSync}: ${formatRelative(effectiveLastSync)}`
+                : dict.hero.neverSynced}
+            </p>
+
+            {/* No data yet CTA */}
+            {!isLoading && tracks.length === 0 && (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="mt-4 glass-card p-4 flex items-center gap-3 max-w-md border-[var(--border-accent)]"
+              >
+                <Disc3
+                  size={20}
+                  className="text-[var(--text-accent)] shrink-0"
+                />
+                <div>
+                  <p className="text-sm font-medium text-[var(--text-primary)]">
+                    {dict.tracks.noEpicYet}
+                  </p>
+                  <button
+                    onClick={activeSync}
+                    className="text-xs text-[var(--text-accent)] hover:underline mt-0.5 flex items-center gap-1"
+                  >
+                    {dict.hero.syncNow} <ChevronRight size={12} />
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </motion.div>
+
+          {/* Stats grid */}
+          <motion.div
+            variants={stagger}
+            initial="hidden"
+            animate="visible"
+            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4"
+          >
+            {isLoading || !statCards
+              ? Array.from({ length: 6 }).map((_, i) => (
+                  <StatCardSkeleton key={i} />
+                ))
+              : statCards.map((card, i) => (
+                  <StatCard key={card.label} {...card} index={i} />
+                ))}
+          </motion.div>
+        </section>
+
+        {/* TRACKS + ARTISTS */}
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6 lg:gap-8">
+          <section className="glass-card p-6">
+            <div className="flex items-start justify-between gap-4 mb-6">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <Disc3 size={18} className="text-[var(--text-accent)]" />
+                  <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)] tracking-wide">
+                    {dict.tracks.sectionTitle}
+                  </h2>
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+                  {dict.tracks.sectionSubtitle}
+                </p>
+              </div>
+              <span className="text-xs text-[var(--text-tertiary)] hidden sm:block">
+                Top 10
+              </span>
+            </div>
+            {/* Column headers */}
+            <div className="grid grid-cols-[2rem_1fr_auto_auto_auto] sm:grid-cols-[2rem_1fr_1fr_auto_auto_auto] gap-3 sm:gap-4 px-4 pb-2 mb-1 border-b border-[var(--border-subtle)]">
+              {[
+                "#",
+                dict.tracks.columnTitle,
+                dict.tracks.columnAlbum,
+                dict.tracks.columnDuration,
+                dict.tracks.columnPlays,
+                "",
+              ].map((h, i) => (
+                <span
+                  key={i}
+                  className={`text-[0.6rem] text-[var(--text-tertiary)] uppercase tracking-widest ${i === 2 ? "hidden sm:block" : ""} ${i === 4 ? "hidden sm:block" : ""}`}
+                >
+                  {h}
+                </span>
+              ))}
+            </div>
+            <AnimatePresence mode="wait">
+              {isLoading ? (
+                <motion.div
+                  key="skeleton"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="space-y-1"
+                >
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <TrackSkeleton key={i} />
+                  ))}
+                </motion.div>
+              ) : tracks.length === 0 ? (
+                <motion.div
+                  key="empty"
+                  className="text-center py-12 text-[var(--text-tertiary)] text-sm"
+                >
+                  {dict.tracks.emptyState}
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="tracks"
+                  variants={stagger}
+                  initial="hidden"
+                  animate="visible"
+                  className="space-y-0.5 mt-2"
+                >
+                  {tracks.map((track, i) => (
+                    <TrackRow
+                      key={track.id}
+                      track={track}
+                      rank={i + 1}
+                      index={i}
+                    />
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </section>
+
+          <section className="glass-card p-6">
+            <div className="mb-6">
+              <div className="flex items-center gap-2.5 mb-1">
+                <Trophy size={18} className="text-[var(--text-accent)]" />
+                <h2 className="font-display text-lg font-bold text-[var(--text-primary)] tracking-wide">
+                  {dict.artists.sectionTitle}
+                </h2>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                {dict.artists.sectionSubtitle}
+              </p>
+            </div>
+            <AnimatePresence mode="wait">
+              {isLoading ? (
+                <motion.div
+                  key="a-skeleton"
+                  className="space-y-3"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                >
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <div key={i} className="flex items-center gap-3 p-2">
+                      <div className="skeleton w-8 h-6 rounded" />
+                      <div className="skeleton w-10 h-10 rounded-full" />
+                      <div className="flex-1 space-y-2">
+                        <div className="skeleton h-3 w-28 rounded" />
+                        <div className="skeleton h-2.5 w-16 rounded" />
+                      </div>
+                      <div className="skeleton h-5 w-10 rounded" />
+                    </div>
+                  ))}
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="artists"
+                  variants={stagger}
+                  initial="hidden"
+                  animate="visible"
+                  className="space-y-3"
+                >
+                  {artists.map((artist, i) => (
+                    <ArtistCard key={artist.id} artist={artist} index={i} />
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </section>
+        </div>
+
+        {/* TIMELINE */}
+        <section className="glass-card p-6">
+          <div className="mb-6">
+            <div className="flex items-center gap-2.5 mb-1">
+              <TrendingUp size={18} className="text-[var(--text-accent)]" />
+              <h2 className="font-display text-lg font-bold text-[var(--text-primary)] tracking-wide">
+                {dict.timeline.sectionTitle}
+              </h2>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              {dict.timeline.sectionSubtitle}
+            </p>
+          </div>
+          <TimelineChart
+            data={timeline}
+            filter={timelineFilter}
+            onFilterChange={setTimelineFilter}
+          />
+        </section>
+
+        {/* Footer */}
+        <motion.footer
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 0.8 }}
+          className="text-center text-xs text-[var(--text-tertiary)] pt-4 pb-2"
+        >
+          <p>
+            Odyssey Tracker · Dados via{" "}
+            <span className="text-[var(--text-accent)]">
+              {isListenBrainzSource ? "ListenBrainz" : "Spotify e Last.fm"}
+            </span>
+          </p>
+          <p className="mt-1 font-stat">
+            &ldquo;The music is not in the notes, but in the silence between
+            them.&rdquo;
+          </p>
+        </motion.footer>
+        </div>
+      </main>
+
+      {/* Now Playing */}
+      <AnimatePresence>
+        {!isListenBrainzSource && nowPlaying && <NowPlayingWidget key="np" track={nowPlaying} />}
+      </AnimatePresence>
+    </div>
+  );
+}
