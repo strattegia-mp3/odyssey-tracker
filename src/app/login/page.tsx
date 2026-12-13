@@ -24,6 +24,9 @@ import {
   AlertCircle,
   Waves,
   Mail,
+  CheckCircle2,
+  ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Suspense } from "react";
@@ -158,7 +161,7 @@ function LoginContent() {
   }
 
   return (
-    <div className="min-h-dvh bg-[var(--bg-base)] flex flex-col items-center justify-center relative overflow-hidden px-4">
+    <div className="relative min-h-dvh overflow-x-hidden bg-[var(--bg-base)] px-4 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
       {/* Atmosphere blobs */}
       <div className="fixed inset-0 pointer-events-none" aria-hidden>
         <div
@@ -201,12 +204,35 @@ function LoginContent() {
         className="fixed top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-[var(--accent-primary)] to-transparent"
       />
 
-      {/* Main card */}
+      <main className="relative z-10 mx-auto grid w-full max-w-7xl overflow-hidden rounded-[2rem] border border-[var(--border-subtle)] bg-[var(--bg-glass)] shadow-[var(--shadow-card)] lg:min-h-[min(780px,calc(100dvh-4rem))] lg:grid-cols-[minmax(0,1.1fr)_minmax(28rem,0.9fr)]">
+        <section className="relative hidden overflow-hidden border-r border-[var(--border-subtle)] p-10 lg:flex lg:flex-col xl:p-14">
+          <div className="absolute inset-0 bg-gradient-to-br from-violet-950/45 via-transparent to-sky-950/25" aria-hidden />
+          <div className="relative">
+            <div className="flex items-center gap-3">
+              <OdysseyMark size={44} shape="round" className="shrink-0 rounded-full shadow-[var(--shadow-glow-purple)]" />
+              <div>
+                <p className="font-display text-sm font-bold uppercase tracking-[0.22em] text-[var(--text-primary)]">{dict.nav.brand}</p>
+                <p className="mt-0.5 text-xs tracking-wide text-[var(--text-tertiary)]">{dict.nav.tagline}</p>
+              </div>
+            </div>
+            <div className="mt-20 max-w-xl">
+              <p className="inline-flex items-center gap-2 rounded-full border border-violet-400/20 bg-violet-500/10 px-3 py-1.5 text-xs font-semibold text-violet-200"><Sparkles size={14} /> Sua música, em contexto</p>
+              <h1 className="mt-6 font-display text-4xl font-bold leading-[1.12] text-[var(--text-primary)] xl:text-5xl">Cada escuta revela uma parte da sua <span className="text-gradient-gold">odisseia.</span></h1>
+              <p className="mt-5 max-w-lg text-base leading-relaxed text-[var(--text-secondary)]">Importe sua história musical e transforme milhares de escutas em padrões, artistas e momentos que realmente marcaram sua jornada.</p>
+            </div>
+          </div>
+          <ul className="relative mt-auto grid gap-3 pt-12" aria-label="O que o Odyssey Tracker oferece">
+            {FEATURES.map(({ icon: Icon, key }) => <li key={key} className="flex items-center gap-3 rounded-xl border border-white/5 bg-black/10 px-4 py-3 text-sm text-[var(--text-secondary)]"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/10 text-[var(--text-accent)]"><Icon size={15} /></span>{featureText[lang][key]}</li>)}
+          </ul>
+          <p className="relative mt-6 flex items-center gap-2 text-xs text-[var(--text-tertiary)]"><ShieldCheck size={14} className="text-emerald-400" /> Você controla as fontes conectadas e pode retomar a importação quando quiser.</p>
+        </section>
+
+      {/* Access panel */}
       <motion.div
         initial={{ opacity: 0, y: 40, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-        className="glass-card w-full max-w-md p-8 sm:p-10 relative z-10"
+        className="flex w-full flex-col p-6 sm:p-9 lg:justify-center lg:bg-[var(--bg-surface)] lg:p-10 xl:px-14"
       >
         {/* Logo */}
         <motion.div
@@ -218,9 +244,9 @@ function LoginContent() {
             type: "spring",
             stiffness: 200,
           }}
-          className="flex items-center gap-3 mb-8"
+          className="mb-8 flex items-center gap-3 lg:hidden"
         >
-          <OdysseyMark size={48} className="shrink-0 rounded-2xl shadow-[var(--shadow-glow-purple)]" />
+          <OdysseyMark size={48} shape="round" className="shrink-0 rounded-full shadow-[var(--shadow-glow-purple)]" />
           <div>
             <p className="font-display font-bold text-base tracking-widest uppercase text-[var(--text-primary)]">
               {dict.nav.brand}
@@ -238,11 +264,12 @@ function LoginContent() {
           transition={{ delay: 0.25, duration: 0.5 }}
           className="mb-6"
         >
+          <p className="mb-3 hidden text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-accent)] lg:block">Comece por aqui</p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--text-primary)] leading-tight mb-2">
-            {dict.auth.loginTitle}
+            Escolha como quer iniciar sua odisseia
           </h1>
           <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-            {dict.auth.loginSubtitle}
+            Use seu histórico público, conecte o Spotify ou salve o acesso por e-mail. Você poderá alterar as fontes depois.
           </p>
         </motion.div>
 
@@ -256,7 +283,7 @@ function LoginContent() {
               transition: { staggerChildren: 0.08, delayChildren: 0.35 },
             },
           }}
-          className="space-y-3 mb-8"
+          className="mb-7 space-y-3 lg:hidden"
         >
           {FEATURES.map(({ icon: Icon, key }) => (
             <motion.li
@@ -282,7 +309,7 @@ function LoginContent() {
               initial={{ opacity: 0, height: 0, marginBottom: 0 }}
               animate={{ opacity: 1, height: "auto", marginBottom: 16 }}
               exit={{ opacity: 0, height: 0, marginBottom: 0 }}
-              className="flex items-start gap-2.5 p-3 rounded-xl bg-red-500/10 border border-red-500/25 text-red-400 text-xs leading-relaxed"
+              className="order-1 mb-4 flex items-start gap-2.5 rounded-xl border border-red-500/25 bg-red-500/10 p-3 text-xs leading-relaxed text-red-400"
             >
               <AlertCircle size={14} className="shrink-0 mt-0.5" />
               <span>{errorMessage}</span>
@@ -296,7 +323,7 @@ function LoginContent() {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.45, duration: 0.4 }}
-            className="mb-5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] p-4"
+            className="order-6 mt-5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] p-4"
           >
             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
               <Mail size={16} className="text-[var(--text-accent)]" />
@@ -342,7 +369,7 @@ function LoginContent() {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.5, duration: 0.4 }}
-          className="w-full flex items-center justify-center gap-3 px-4 h-12 rounded-xl border border-[var(--border-accent)] bg-violet-500/10 font-semibold text-sm tracking-wide text-[var(--text-primary)] hover:bg-violet-500/15 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          className="order-2 flex h-14 w-full cursor-pointer items-center justify-center gap-3 rounded-xl bg-[var(--accent-primary)] px-4 text-sm font-semibold tracking-wide text-white shadow-[var(--shadow-glow-purple)] transition-all hover:-translate-y-0.5 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
         >
           {isListenBrainzLoading ? (
             <span className="flex items-center gap-2">
@@ -356,21 +383,21 @@ function LoginContent() {
           ) : (
             <>
               <Waves size={18} className="text-[var(--text-accent)]" />
-              Começar com ListenBrainz
+              Começar grátis com ListenBrainz
               <ChevronRight size={16} className="ml-auto opacity-70" />
             </>
           )}
         </motion.button>
         {listenBrainzError && (
-          <p role="alert" className="mt-3 text-center text-xs leading-relaxed text-red-400">
+          <p role="alert" className="order-3 mt-3 text-center text-xs leading-relaxed text-red-400">
             {listenBrainzError}
           </p>
         )}
-        <p className="mt-3 text-center text-xs leading-relaxed text-[var(--text-tertiary)]">
-          Sem Spotify e sem senha. Sua sessão fica neste navegador; conecte um perfil público na próxima etapa.
+        <p className="order-3 mt-3 flex items-start gap-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+          <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-emerald-400" /> Sem senha e sem cobrança. Na próxima etapa, você informa apenas seu perfil público.
         </p>
 
-        <div className="flex items-center gap-3 my-6 text-[0.65rem] uppercase tracking-widest text-[var(--text-tertiary)]">
+        <div className="order-4 my-6 flex items-center gap-3 text-[0.65rem] uppercase tracking-widest text-[var(--text-tertiary)]">
           <span className="h-px flex-1 bg-[var(--border-subtle)]" />
           ou
           <span className="h-px flex-1 bg-[var(--border-subtle)]" />
@@ -385,7 +412,7 @@ function LoginContent() {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.55, duration: 0.4 }}
-          className="w-full flex items-center justify-center gap-3 px-4 cursor-pointer h-12 rounded-xl font-semibold text-sm tracking-wide transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+          className="order-5 flex h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-xl px-4 text-sm font-semibold tracking-wide transition-all duration-200 hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
           style={{
             backgroundColor: SPOTIFY_GREEN,
             color: "#000",
@@ -422,17 +449,18 @@ function LoginContent() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.7 }}
-          className="text-center text-xs text-[var(--text-tertiary)] mt-4"
+          className="order-7 mt-5 text-center text-xs text-[var(--text-tertiary)]"
         >
           {dict.auth.loginFooter}
         </motion.p>
       </motion.div>
+      </main>
 
       <motion.p
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 0.9 }}
-        className="mt-6 text-xs text-[var(--text-tertiary)] font-stat text-center z-10"
+        className="relative z-10 mx-auto mt-4 text-center text-xs font-stat text-[var(--text-tertiary)]"
       >
         &ldquo;The music is not in the notes, but in the silence between
         them.&rdquo;

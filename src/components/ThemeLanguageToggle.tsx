@@ -290,8 +290,8 @@ export function Header({
         {/* Brand */}
         <div className="flex items-center gap-3 min-w-0">
           <div className="relative shrink-0">
-            <OdysseyMark size={36} className="rounded-xl shadow-[var(--shadow-glow-purple)]" />
-            <span className="absolute inset-0 rounded-xl ring-1 ring-[var(--accent-primary)] opacity-60 pulse-ring" />
+            <OdysseyMark size={36} shape="round" className="rounded-full shadow-[var(--shadow-glow-purple)]" />
+            <span className="absolute inset-0 rounded-full ring-1 ring-[var(--accent-primary)] opacity-60 pulse-ring" />
           </div>
           <div className="min-w-0">
             <p className="font-display font-bold text-sm tracking-widest uppercase text-[var(--text-primary)] leading-none">

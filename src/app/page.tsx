@@ -18,7 +18,7 @@ export default function RootPage() {
       <section className="relative z-10 mx-auto flex min-h-dvh max-w-6xl flex-col px-5 py-8 sm:px-8">
         <nav className="flex items-center justify-between" aria-label="Principal">
           <div className="flex items-center gap-3">
-            <OdysseyMark size={40} className="shrink-0 shadow-[var(--shadow-glow-purple)] rounded-xl" />
+            <OdysseyMark size={40} shape="round" className="shrink-0 shadow-[var(--shadow-glow-purple)] rounded-full" />
             <span className="font-display text-sm font-bold uppercase tracking-[0.22em]">Odyssey Tracker</span>
           </div>
           <div className="flex items-center gap-4">
