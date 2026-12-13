@@ -238,7 +238,7 @@ function TrackSkeleton() {
 // ArtistCard
 // ---------------------------------------------------------------------------
 
-function ArtistCard({ artist, index }: { artist: Artist; index: number }) {
+function ArtistCard({ artist, index, isListenBrainzSource = false }: { artist: Artist; index: number; isListenBrainzSource?: boolean }) {
   const rankColors = [
     "text-amber-400",
     "text-slate-300",
@@ -272,17 +272,17 @@ function ArtistCard({ artist, index }: { artist: Artist; index: number }) {
           {artist.name}
         </p>
         <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
-          {artist.totalEpicPlayCount} epic plays
+          {isListenBrainzSource ? `${artist.totalPlayCount} escutas` : `${artist.totalEpicPlayCount} epic plays`}
         </p>
       </div>
       <div className="text-right shrink-0">
         <p className="font-stat text-lg font-bold text-[var(--text-accent)] tabular-nums leading-none">
-          {msToHours(artist.epicListeningTimeMs)}
+          {msToHours(isListenBrainzSource ? artist.totalListeningTimeMs : artist.epicListeningTimeMs)}
           <span className="text-xs text-[var(--text-secondary)] ml-0.5 font-normal">
             h
           </span>
         </p>
-        <p className="text-xs text-[var(--text-tertiary)]">epic</p>
+        <p className="text-xs text-[var(--text-tertiary)]">{isListenBrainzSource ? "com duração" : "epic"}</p>
       </div>
     </motion.div>
   );
@@ -296,10 +296,12 @@ function TimelineChart({
   data,
   filter,
   onFilterChange,
+  isListenBrainzSource = false,
 }: {
   data: TimelineDataPoint[];
   filter: TimelineFilter;
   onFilterChange: (f: TimelineFilter) => void;
+  isListenBrainzSource?: boolean;
 }) {
   const { dict } = useLanguage();
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -356,7 +358,7 @@ function TimelineChart({
       ? aggregateByWeek(filtered)
       : filtered;
 
-  const maxMin = Math.max(...chartData.map((d) => d.epicMinutes), 1);
+  const maxMin = Math.max(...chartData.map((d) => isListenBrainzSource ? (d.listenCount ?? 0) : d.epicMinutes), 1);
 
   // Label do eixo X adaptável ao filtro
   function xLabel(dateStr: string, idx: number, total: number): string {
@@ -432,6 +434,7 @@ function TimelineChart({
   }
 
   const totalEpicMinInPeriod = chartData.reduce((s, d) => s + d.epicMinutes, 0);
+  const totalListensInPeriod = chartData.reduce((s, d) => s + (d.listenCount ?? 0), 0);
 
   return (
     <div className="space-y-5">
@@ -461,20 +464,19 @@ function TimelineChart({
         </div>
         <span className="text-xs text-[var(--text-tertiary)]">
           <span className="font-stat text-[var(--text-accent)] font-semibold">
-            {(totalEpicMinInPeriod / 60).toFixed(1)}h
+            {isListenBrainzSource ? totalListensInPeriod.toLocaleString("pt-BR") : `${(totalEpicMinInPeriod / 60).toFixed(1)}h`}
           </span>{" "}
-          épicas no período
+          {isListenBrainzSource ? "escutas no período" : "épicas no período"}
         </span>
       </div>
 
       {/* Bars */}
       <div className="relative flex items-end gap-0.5 sm:gap-1 h-36">
         {chartData.map((point, i) => {
-          const epicPct = (point.epicMinutes / maxMin) * 100;
-          const totalPct = Math.min(
-            (point.totalMinutes / (maxMin * 1.4)) * 100,
-            100,
-          );
+          const epicPct = ((isListenBrainzSource ? (point.listenCount ?? 0) : point.epicMinutes) / maxMin) * 100;
+          const totalPct = isListenBrainzSource
+            ? 0
+            : Math.min((point.totalMinutes / (maxMin * 1.4)) * 100, 100);
           const isHov = hoveredIdx === i;
           const label = xLabel(point.date, i, chartData.length);
 
@@ -503,11 +505,13 @@ function TimelineChart({
                       {point.date}
                     </p>
                     <p className="text-[var(--text-accent)]">
-                      {point.epicMinutes}min épicos · {point.epicPlays} plays
+                      {isListenBrainzSource
+                        ? `${point.listenCount ?? 0} escutas · ${point.epicPlays} faixas épicas`
+                        : `${point.epicMinutes}min épicos · ${point.epicPlays} plays`}
                     </p>
-                    <p className="text-[var(--text-secondary)]">
+                    {!isListenBrainzSource && <p className="text-[var(--text-secondary)]">
                       {point.totalMinutes}min total
-                    </p>
+                    </p>}
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -515,10 +519,10 @@ function TimelineChart({
               {/* Bar area */}
               <div className="w-full flex-1 flex items-end relative">
                 {/* Total bar (bg) */}
-                <div
+                {!isListenBrainzSource && <div
                   className="absolute bottom-0 left-0 right-0 rounded-t-sm bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition-all duration-150"
                   style={{ height: `${totalPct.toFixed(1)}%` }}
-                />
+                />}
                 {/* Epic bar */}
                 <motion.div
                   className={`relative w-full rounded-t-sm transition-opacity duration-150 ${isHov ? "opacity-100" : "opacity-70"}`}
@@ -557,12 +561,12 @@ function TimelineChart({
                 "linear-gradient(to right, var(--accent-primary), var(--accent-neon))",
             }}
           />
-          Épico
+          {isListenBrainzSource ? "Escutas" : "Épico"}
         </span>
-        <span className="flex items-center gap-1.5">
+        {!isListenBrainzSource && <span className="flex items-center gap-1.5">
           <span className="w-3 h-2 rounded-sm inline-block bg-[var(--bg-elevated)] border border-[var(--border-subtle)]" />
           Total
-        </span>
+        </span>}
         <span className="ml-auto opacity-60">
           {chartData.length} pontos · {filtered.length} dias
         </span>
@@ -749,7 +753,48 @@ export default function DashboardPage() {
 
   // Stat card definitions (null stats → show skeleton)
   const statCards = stats
-    ? [
+    ? isListenBrainzSource
+      ? [
+          {
+            icon: <Music size={16} />,
+            label: "Escutas importadas",
+            value: (stats.totalListens ?? 0).toLocaleString("pt-BR"),
+            accent: "purple" as const,
+          },
+          {
+            icon: <Clock size={16} />,
+            label: "Tempo confirmado",
+            value: msToHours(stats.totalEpicListeningTimeMs),
+            unit: "h",
+            accent: "gold" as const,
+          },
+          {
+            icon: <Flame size={16} />,
+            label: "Faixas épicas",
+            value: stats.totalEpicTracksPlayed.toLocaleString("pt-BR"),
+            accent: "neon" as const,
+          },
+          {
+            icon: <Trophy size={16} />,
+            label: "Artista mais ouvido",
+            value: stats.favoriteEpicArtist ?? "—",
+            accent: "gold" as const,
+          },
+          {
+            icon: <Timer size={16} />,
+            label: "Duração média",
+            value: msToMinutes(stats.averageEpicTrackLengthMs),
+            unit: "min",
+            accent: "neon" as const,
+          },
+          {
+            icon: <CheckCircle2 size={16} />,
+            label: "Com duração",
+            value: `${stats.knownDurationPlays ?? 0}/${stats.totalListens ?? 0}`,
+            accent: "purple" as const,
+          },
+        ]
+      : [
         {
           icon: <Clock size={16} />,
           label: dict.stats.totalEpicTime,
@@ -881,7 +926,7 @@ export default function DashboardPage() {
             </h1>
             <p className="mt-3 text-sm text-[var(--text-secondary)] max-w-lg leading-relaxed">
               {isListenBrainzSource
-                ? "Sua jornada é calculada a partir das escutas importadas do ListenBrainz. Apenas faixas com duração confirmada entram na Odisseia Épica."
+                ? "Sua jornada é calculada a partir de todas as escutas importadas do ListenBrainz. A duração só é usada quando a fonte a disponibiliza."
                 : dict.hero.subheading}
             </p>
             <p className="mt-3 text-xs text-[var(--text-tertiary)] flex items-center gap-1.5">
@@ -942,11 +987,11 @@ export default function DashboardPage() {
                 <div className="flex items-center gap-2.5">
                   <Disc3 size={18} className="text-[var(--text-accent)]" />
                   <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)] tracking-wide">
-                    {dict.tracks.sectionTitle}
+                    {isListenBrainzSource ? "Faixas mais ouvidas" : dict.tracks.sectionTitle}
                   </h2>
                 </div>
                 <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                  {dict.tracks.sectionSubtitle}
+                  {isListenBrainzSource ? "Músicas encontradas no histórico já importado." : dict.tracks.sectionSubtitle}
                 </p>
               </div>
               <span className="text-xs text-[var(--text-tertiary)] hidden sm:block">
@@ -1054,7 +1099,7 @@ export default function DashboardPage() {
                   className="space-y-3"
                 >
                   {artists.map((artist, i) => (
-                    <ArtistCard key={artist.id} artist={artist} index={i} />
+                    <ArtistCard key={artist.id} artist={artist} index={i} isListenBrainzSource={isListenBrainzSource} />
                   ))}
                 </motion.div>
               )}
@@ -1079,6 +1124,7 @@ export default function DashboardPage() {
             data={timeline}
             filter={timelineFilter}
             onFilterChange={setTimelineFilter}
+            isListenBrainzSource={isListenBrainzSource}
           />
         </section>
 

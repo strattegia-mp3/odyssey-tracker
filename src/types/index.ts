@@ -358,6 +358,9 @@ export interface OdysseyStats {
   averageEpicTrackLengthMs: number;
   epicCompletionRate: number; // 0–1
   lastSyncedAt: string | null;
+  /** Present for ListenBrainz dashboards, where a public listen can lack duration metadata. */
+  totalListens?: number;
+  knownDurationPlays?: number;
 }
 
 /** A single timeline data point. */
@@ -366,6 +369,8 @@ export interface TimelineDataPoint {
   epicMinutes: number;
   totalMinutes: number;
   epicPlays: number;
+  /** Number of raw listens, independent of duration metadata. */
+  listenCount?: number;
 }
 
 export type TimelineFilter = "week" | "month" | "year";

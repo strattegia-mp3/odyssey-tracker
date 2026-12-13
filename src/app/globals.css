@@ -317,6 +317,19 @@ h6 {
   border-radius: 4px;
 }
 
+/* Interactive controls must always communicate that they can be activated.
+   Tailwind's preflight intentionally leaves this to application styles. */
+button:not(:disabled),
+a[href],
+[role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+button:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
 /* --------------------------------------------------------------------------
    SELECTION
    -------------------------------------------------------------------------- */

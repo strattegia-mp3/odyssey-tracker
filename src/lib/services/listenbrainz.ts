@@ -1,9 +1,7 @@
 const BASE_URL = "https://api.listenbrainz.org/1";
 const USER_AGENT = "OdysseyTracker/0.1 (https://odyssey-tracker.vercel.app)";
 
-type ListenBrainzArtist = { artist_name: string; listen_count: number };
-type ActivityBucket = { listen_count: number };
-type RawListen = { listened_at?: number; track_metadata?: { track_name?: string; artist_name?: string; release_name?: string; additional_info?: { recording_mbid?: string; duration_ms?: number } } };
+type RawListen = { listened_at?: number; track_metadata?: { track_name?: string; artist_name?: string; release_name?: string; additional_info?: { recording_mbid?: string; duration_ms?: number | string; duration?: number | string } } };
 
 export type ListenBrainzPreview = { username: string; totalListens: number; firstListenAt: string | null; lastListenAt: string | null; topArtists: Array<{ name: string; listens: number }>; dataReady: boolean };
 
@@ -18,12 +16,27 @@ async function request<T>(path: string): Promise<T | null> {
 
 export async function getListenBrainzPreview(username: string): Promise<ListenBrainzPreview> {
   const encodedUsername = encodeURIComponent(username);
-  const [artists, activity] = await Promise.all([
-    request<{ payload: { artists?: ListenBrainzArtist[] } }>(`/stats/user/${encodedUsername}/artists?range=all_time&count=3`),
-    request<{ payload: { listening_activity?: ActivityBucket[]; from_ts?: number; to_ts?: number } }>(`/stats/user/${encodedUsername}/listening-activity?range=all_time`),
+  // The stats aggregation endpoints can legitimately return an empty all-time
+  // bucket for an otherwise public profile. The listen-count and listens
+  // endpoints are the canonical source for the data this app imports.
+  const [countResponse, recent] = await Promise.all([
+    request<{ payload?: { count?: number | string } }>(`/user/${encodedUsername}/listen-count`),
+    getListenBrainzListenPage(username, { count: 100 }),
   ]);
-  const payload = activity?.payload;
-  return { username, totalListens: (payload?.listening_activity ?? []).reduce((total, item) => total + item.listen_count, 0), firstListenAt: payload?.from_ts ? new Date(payload.from_ts * 1000).toISOString() : null, lastListenAt: payload?.to_ts ? new Date(payload.to_ts * 1000).toISOString() : null, topArtists: (artists?.payload.artists ?? []).map((artist) => ({ name: artist.artist_name, listens: artist.listen_count })), dataReady: Boolean(payload || artists) };
+  const artists = new Map<string, number>();
+  for (const listen of recent.listens) {
+    artists.set(listen.artistName, (artists.get(listen.artistName) ?? 0) + 1);
+  }
+  const count = Number(countResponse?.payload?.count ?? 0);
+  const newest = recent.listens.reduce<Date | null>((latest, listen) => !latest || listen.listenedAt > latest ? listen.listenedAt : latest, null);
+  return {
+    username,
+    totalListens: Number.isFinite(count) ? count : 0,
+    firstListenAt: null,
+    lastListenAt: newest?.toISOString() ?? null,
+    topArtists: [...artists.entries()].sort(([, a], [, b]) => b - a).slice(0, 3).map(([name, listens]) => ({ name, listens })),
+    dataReady: recent.scanned > 0 || Number.isFinite(count),
+  };
 }
 
 export type NormalizedListen = { listenedAt: Date; trackName: string; artistName: string; releaseName: string | null; recordingMbid: string | null; durationMs: number | null; dedupeKey: string };
@@ -55,8 +68,9 @@ export async function getListenBrainzListenPage(
     const metadata = listen.track_metadata;
     if (!listen.listened_at || !metadata?.track_name || !metadata.artist_name) return [];
     const recordingMbid = metadata.additional_info?.recording_mbid ?? null;
-    const duration = metadata.additional_info?.duration_ms;
-    const durationMs = typeof duration === "number" && duration > 0 ? Math.round(duration) : null;
+    const rawDuration = metadata.additional_info?.duration_ms ?? metadata.additional_info?.duration;
+    const duration = typeof rawDuration === "string" ? Number(rawDuration) : rawDuration;
+    const durationMs = typeof duration === "number" && Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null;
     const listenedAt = new Date(listen.listened_at * 1000);
     return [{ listenedAt, trackName: metadata.track_name, artistName: metadata.artist_name, releaseName: metadata.release_name ?? null, recordingMbid, durationMs, dedupeKey: `${listen.listened_at}:${recordingMbid ?? metadata.track_name}:${metadata.artist_name}` }];
   });
