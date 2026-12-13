@@ -67,7 +67,7 @@ export function LastFmConnect({
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
           title={dict.auth.lastFmDisconnect}
-          className="w-8 h-8 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-glass)] flex items-center justify-center text-[var(--text-tertiary)] hover:text-red-400 hover:border-red-500/30 transition-colors"
+          className="w-8 h-8 cursor-pointer rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-tertiary)] hover:text-red-400 hover:border-red-500/30 transition-colors"
         >
           {isSubmitting
             ? <Loader2 size={13} className="animate-spin" />
@@ -86,11 +86,13 @@ export function LastFmConnect({
           setIsOpen((o) => !o);
           setTimeout(() => inputRef.current?.focus(), 100);
         }}
+        aria-expanded={isOpen}
+        aria-controls="lastfm-connect-panel"
         whileHover={{ scale: 1.04 }}
         whileTap={{ scale: 0.94 }}
         className="
           flex items-center gap-2 px-3 h-8 rounded-xl text-xs font-medium
-          border border-[var(--border-default)] bg-[var(--bg-glass)] backdrop-blur-md
+          border border-[var(--border-default)] bg-[var(--bg-surface)]
           text-[var(--text-secondary)] hover:text-[var(--text-accent)] hover:border-[var(--border-accent)]
           transition-colors duration-200
           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]
@@ -109,9 +111,9 @@ export function LastFmConnect({
             exit={{ opacity: 0, y: -8, scale: 0.96 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             className="
-              absolute right-0 top-10 z-50 w-72
-              glass-card p-4 shadow-[var(--shadow-glow-purple)]
+              absolute right-0 top-10 z-50 w-72 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-card)]
             "
+            id="lastfm-connect-panel"
           >
             <p className="text-xs font-semibold text-[var(--text-primary)] mb-1">
               {dict.auth.lastFmConnect}
