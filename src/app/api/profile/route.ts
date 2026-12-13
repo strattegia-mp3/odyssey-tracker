@@ -50,9 +50,19 @@ export async function POST(request: NextRequest): Promise<NextResponse<ApiResult
   }
 
   try {
-    const user = await prisma.user.update({
+    // Uma sessão JWT pode sobreviver a uma restauração ou troca de banco.
+    // Nesse caso, o token ainda é válido, mas o registro User correspondente
+    // pode não existir mais. Upsert recupera esse estado sem bloquear a
+    // primeira definição de nome.
+    const user = await prisma.user.upsert({
       where: { id: session.user.id },
-      data: { name, profileNameSetAt: new Date() },
+      create: {
+        id: session.user.id,
+        name,
+        onboardingCompletedAt: new Date(),
+        profileNameSetAt: new Date(),
+      },
+      update: { name, profileNameSetAt: new Date() },
       select: { name: true, profileNameSetAt: true },
     });
     return NextResponse.json({ ok: true, data: { name: user.name, profileNameCompleted: Boolean(user.profileNameSetAt) } });
