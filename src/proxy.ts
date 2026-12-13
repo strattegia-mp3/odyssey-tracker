@@ -22,17 +22,24 @@ import { getToken } from "next-auth/jwt";
 // Rotas que exigem sessão válida (com onboarding completo)
 const PROTECTED_PREFIXES = [
   "/dashboard",
+  "/sources",
+  "/welcome",
   "/api/dashboard",
   "/api/sync", // cobre tanto /api/sync (POST legado) quanto /api/sync/stream (SSE)
   "/api/spotify",
   "/api/lastfm",
   "/api/tracks",
+  "/api/sources",
+  "/api/listenbrainz",
+  "/api/profile",
 ];
 
 // Rotas que exigem apenas sessão válida (onboarding pode estar pendente)
 const ONBOARDING_EXEMPT_PREFIXES = [
   "/onboarding",
+  "/welcome",
   "/api/onboarding",
+  "/api/profile",
   "/api/lastfm", // precisa funcionar DURANTE o onboarding também
 ];
 
@@ -53,6 +60,7 @@ export default async function proxy(req: NextRequest) {
 
   const isAuthenticated = !!token;
   const onboardingCompleted = !!token?.onboardingCompleted;
+  const profileNameCompleted = !!token?.profileNameCompleted;
   const { pathname } = req.nextUrl;
 
   const isProtected = PROTECTED_PREFIXES.some((p) => pathname.startsWith(p));
@@ -83,8 +91,27 @@ export default async function proxy(req: NextRequest) {
     return NextResponse.redirect(new URL("/onboarding", req.url));
   }
 
+  // ── Perfil: a primeira entrada pede um nome escolhido pelo próprio usuário ──
+  if (isProtected && isAuthenticated && onboardingCompleted && !profileNameCompleted && pathname !== "/welcome" && !pathname.startsWith("/api/profile")) {
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json(
+        { ok: false, error: "Profile name required", code: "PROFILE_NAME_REQUIRED" },
+        { status: 403 },
+      );
+    }
+    const welcomeUrl = new URL("/welcome", req.url);
+    if (pathname === "/sources" || pathname === "/dashboard") {
+      welcomeUrl.searchParams.set("next", pathname);
+    }
+    return NextResponse.redirect(welcomeUrl);
+  }
+
   // ── Já logado e com onboarding completo tentando ver /login ou /onboarding ──
   if ((pathname === "/login" || pathname === "/onboarding") && isAuthenticated && onboardingCompleted) {
+    return NextResponse.redirect(new URL(profileNameCompleted ? "/dashboard" : "/welcome", req.url));
+  }
+
+  if (pathname === "/welcome" && isAuthenticated && profileNameCompleted) {
     return NextResponse.redirect(new URL("/dashboard", req.url));
   }
 

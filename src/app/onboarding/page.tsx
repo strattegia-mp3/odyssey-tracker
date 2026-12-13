@@ -100,7 +100,7 @@ export default function OnboardingPage() {
       // Atualiza a sessão localmente para refletir lastFmConnected = true
       // e onboardingCompleted = true (já marcado pelo backend no /connect)
       await update();
-      setTimeout(() => router.replace("/dashboard"), 1200);
+      setTimeout(() => router.replace("/welcome"), 1200);
     } else {
       setStep("offer"); // volta pro form para o usuário corrigir
     }
@@ -112,7 +112,7 @@ export default function OnboardingPage() {
       await fetch("/api/onboarding/complete", { method: "POST" });
       await update();
     } finally {
-      router.replace("/dashboard");
+      router.replace("/welcome");
     }
   }
 

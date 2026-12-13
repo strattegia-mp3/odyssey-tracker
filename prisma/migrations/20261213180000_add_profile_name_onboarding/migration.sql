@@ -1,0 +1,2 @@
+ALTER TABLE "User"
+  ADD COLUMN "profileNameSetAt" TIMESTAMP(3);

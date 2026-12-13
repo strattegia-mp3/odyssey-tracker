@@ -176,6 +176,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 spotifyId: true,
                 spotifyProduct: true,
                 onboardingCompletedAt: true,
+                profileNameSetAt: true,
               },
             })
             .catch(() => null);
@@ -196,6 +197,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           lastFmUsername: dbUser?.lastFmUsername ?? null,
           spotifyProduct: dbUser?.spotifyProduct ?? null,
           onboardingCompleted: !!dbUser?.onboardingCompletedAt,
+          profileNameCompleted: !!dbUser?.profileNameSetAt,
         };
       }
 
@@ -204,6 +206,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           ...token,
           sub: user.id,
           onboardingCompleted: true,
+          profileNameCompleted: false,
         };
       }
 
@@ -211,7 +214,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const dbUser = await prisma.user.update({
           where: { id: user.id },
           data: { onboardingCompletedAt: new Date() },
-          select: { lastFmUsername: true, spotifyId: true, spotifyProduct: true },
+          select: { lastFmUsername: true, spotifyId: true, spotifyProduct: true, profileNameSetAt: true },
         });
         return {
           ...token,
@@ -220,6 +223,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           spotifyId: dbUser.spotifyId ?? undefined,
           spotifyProduct: dbUser.spotifyProduct ?? null,
           onboardingCompleted: true,
+          profileNameCompleted: !!dbUser.profileNameSetAt,
         };
       }
 
@@ -233,13 +237,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const dbUser = await prisma.user
           .findUnique({
             where: { id: token.sub },
-            select: { lastFmUsername: true, onboardingCompletedAt: true },
+            select: { lastFmUsername: true, onboardingCompletedAt: true, profileNameSetAt: true },
           })
           .catch(() => null);
 
         if (dbUser) {
           token.lastFmUsername = dbUser.lastFmUsername ?? null;
           token.onboardingCompleted = !!dbUser.onboardingCompletedAt;
+          token.profileNameCompleted = !!dbUser.profileNameSetAt;
         }
       }
 
@@ -276,6 +281,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               lastFmUsername: true,
               spotifyProduct: true,
               onboardingCompletedAt: true,
+              profileNameSetAt: true,
+              name: true,
             },
           })
           .catch(() => null);
@@ -286,6 +293,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         session.user.lastFmConnected = !!dbUser?.lastFmUsername;
         session.user.spotifyProduct = dbUser?.spotifyProduct ?? null;
         session.user.onboardingCompleted = !!dbUser?.onboardingCompletedAt;
+        session.user.profileNameCompleted = !!dbUser?.profileNameSetAt;
+        session.user.name = dbUser?.name ?? session.user.name;
       }
 
       return session;

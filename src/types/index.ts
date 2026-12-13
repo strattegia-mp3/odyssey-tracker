@@ -19,6 +19,8 @@ declare module "next-auth" {
       spotifyProduct: string | null;
       /** true se o usuário já passou pela tela de onboarding (vincular/pular Last.fm) */
       onboardingCompleted: boolean;
+      /** true quando o usuário escolheu explicitamente como quer ser chamado */
+      profileNameCompleted: boolean;
     } & DefaultSession["user"];
     /** Spotify access token — forwarded to client for direct API calls if needed */
     spotifyAccessToken?: string;
@@ -42,6 +44,8 @@ declare module "next-auth/jwt" {
     spotifyProduct: string | null;
     /** true se o usuário já passou pela tela de onboarding */
     onboardingCompleted: boolean;
+    /** true quando o usuário concluiu a escolha do nome de perfil */
+    profileNameCompleted: boolean;
     error?: "RefreshAccessTokenError";
   }
 }
