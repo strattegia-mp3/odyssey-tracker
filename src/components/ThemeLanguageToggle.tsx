@@ -16,9 +16,7 @@ import {
   ChevronDown,
   User,
   AlertCircle,
-  Disc3,
   ExternalLink,
-  Radio,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -27,7 +25,7 @@ import { signOut, useSession } from "next-auth/react";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { OdysseyMark } from "@/components/brand/OdysseyMark";
-import { LastFmConnect } from "@/components/dashboard/LastFmConnect";
+import { ListenBrainzConnectModal } from "@/components/dashboard/ListenBrainzConnectModal";
 import type { SyncState } from "@/types";
 
 // ---------------------------------------------------------------------------
@@ -143,12 +141,7 @@ function LanguageToggle() {
 // User avatar + dropdown menu
 // ---------------------------------------------------------------------------
 
-interface UserMenuProps {
-  lastFmConnected: boolean;
-  lastFmUsername: string | null | undefined;
-}
-
-function UserMenu({ lastFmConnected, lastFmUsername }: UserMenuProps) {
+function UserMenu() {
   const { data: session } = useSession();
   const { dict } = useLanguage();
   const [open, setOpen] = useState(false);
@@ -244,27 +237,19 @@ function UserMenu({ lastFmConnected, lastFmUsername }: UserMenuProps) {
 
               <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] p-3">
                 <div className="flex items-start gap-2.5">
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/10 text-[var(--text-accent)]"><Radio size={15} /></span>
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/10 text-[var(--text-accent)]"><RefreshCw size={15} /></span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-[var(--text-primary)]">Last.fm</p>
-                      <span className={`rounded-full px-2 py-0.5 text-[0.62rem] font-semibold ${lastFmConnected ? "bg-emerald-500/10 text-emerald-400" : "bg-white/5 text-[var(--text-tertiary)]"}`}>
-                        {lastFmConnected ? "Conectado" : "Opcional"}
-                      </span>
+                      <p className="text-xs font-semibold text-[var(--text-primary)]">ListenBrainz</p>
+                      <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[0.62rem] font-semibold text-emerald-400">Gratuito</span>
                     </div>
                     <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                      {lastFmConnected ? `@${lastFmUsername} sincronizado` : "Amplie seu histórico além das escutas recentes."}
+                      Importe seu histórico público sem token ou assinatura.
                     </p>
-                    <div className="mt-3"><LastFmConnect isConnected={lastFmConnected} currentUsername={lastFmUsername} onSuccess={() => setOpen(false)} /></div>
+                    <div className="mt-3"><ListenBrainzConnectModal /></div>
                   </div>
                 </div>
               </div>
-
-              <Link href="/sources" onClick={() => setOpen(false)} className="mt-2 flex items-center gap-2 rounded-xl border border-transparent px-2.5 py-2 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--border-default)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]">
-                <Disc3 size={14} className="text-[var(--text-accent)]" />
-                <span className="flex-1">ListenBrainz e importações</span>
-                <ExternalLink size={12} className="text-[var(--text-tertiary)]" />
-              </Link>
             </div>
 
             {/* Sign out */}
@@ -295,16 +280,12 @@ interface HeaderProps {
   syncState: SyncState;
   onSync: () => void;
   syncLabel?: string;
-  lastFmConnected?: boolean;
-  lastFmUsername?: string | null;
 }
 
 export function Header({
   syncState,
   onSync,
   syncLabel,
-  lastFmConnected = false,
-  lastFmUsername,
 }: HeaderProps) {
   const { dict } = useLanguage();
 
@@ -374,10 +355,7 @@ export function Header({
           <ThemeToggle />
 
           {/* User menu */}
-          <UserMenu
-            lastFmConnected={lastFmConnected}
-            lastFmUsername={lastFmUsername}
-          />
+          <UserMenu />
         </div>
       </div>
     </motion.header>

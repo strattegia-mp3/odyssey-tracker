@@ -872,8 +872,6 @@ export default function DashboardPage() {
         }}
         onSync={activeSync}
         syncLabel={isListenBrainzMode ? (isListenBrainzSource ? "Atualizar escutas" : "Conectar fonte") : undefined}
-        lastFmConnected={session?.user?.lastFmConnected ?? false}
-        lastFmUsername={session?.user?.lastFmUsername}
       />
 
       <main className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pb-24 pt-10 space-y-6">
