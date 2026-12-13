@@ -57,7 +57,7 @@ Spotify e Last.fm são opcionais para o fluxo ListenBrainz. Configure suas chave
 
 1. Suba o repositório para GitHub.
 2. Importe-o na Vercel como projeto Next.js.
-3. Crie um banco PostgreSQL (por exemplo, Supabase ou Neon) e registre DATABASE_URL e DIRECT_URL.
+3. Crie um banco PostgreSQL no Neon e registre DATABASE_URL e DIRECT_URL. Use a URL pooled para a aplicação e a URL direct para migrations.
 4. Copie as variáveis de .env.example para **Production** na Vercel. Não use prefixo NEXT_PUBLIC_ em segredos.
 5. Configure o SMTP e um remetente verificado para ativar magic links.
 6. No banco de produção, aplique:
@@ -68,6 +68,10 @@ Spotify e Last.fm são opcionais para o fluxo ListenBrainz. Configure suas chave
 
 7. Defina NEXT_PUBLIC_APP_URL e AUTH_URL com o domínio final da aplicação.
 8. Faça um teste completo: magic link → fonte ListenBrainz → importação → dashboard.
+
+## Migração do Supabase para o Neon
+
+O Odyssey não depende de recursos proprietários do Supabase. Consulte o roteiro seguro em [docs/MIGRATION-TO-NEON.md](docs/MIGRATION-TO-NEON.md) para migrar os dados existentes ou iniciar um banco limpo.
 
 ## Validação
 

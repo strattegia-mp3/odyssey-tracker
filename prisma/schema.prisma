@@ -1,6 +1,6 @@
 // =============================================================================
 // ODYSSEY TRACKER — PRISMA SCHEMA
-// Database: PostgreSQL via Supabase
+// Database: PostgreSQL (provider-agnostic; Neon-compatible)
 // Auth adapter: @auth/prisma-adapter (NextAuth v5)
 // =============================================================================
 

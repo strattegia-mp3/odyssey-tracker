@@ -23,6 +23,7 @@
 # misc
 .DS_Store
 *.pem
+*.backup
 odyssey-tracker.zip
 
 # debug
