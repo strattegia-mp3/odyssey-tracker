@@ -22,7 +22,6 @@ import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Music2,
   Radio,
   CheckCircle2,
   XCircle,
@@ -35,6 +34,7 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useLastFmLink } from "@/hooks/useOdyssey";
+import { OdysseyMark } from "@/components/brand/OdysseyMark";
 
 // ---------------------------------------------------------------------------
 // Pontos de valor — por que vincular o Last.fm é recomendado
@@ -120,7 +120,7 @@ export default function OnboardingPage() {
     return (
       <div className="min-h-dvh bg-[var(--bg-base)] flex items-center justify-center">
         <motion.div animate={{ rotate: 360 }} transition={{ duration: 1.2, repeat: Infinity, ease: "linear" }}>
-          <Music2 size={28} className="text-[var(--text-accent)]" />
+          <OdysseyMark size={32} />
         </motion.div>
       </div>
     );

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Database, Disc3, LineChart, Sparkles } from "lucide-react";
+import { OdysseyMark } from "@/components/brand/OdysseyMark";
 
 const benefits = [
   { icon: LineChart, title: "Uma história, não só números", text: "Transforme escutas em hábitos, fases e descobertas." },
@@ -17,7 +18,7 @@ export default function RootPage() {
       <section className="relative z-10 mx-auto flex min-h-dvh max-w-6xl flex-col px-5 py-8 sm:px-8">
         <nav className="flex items-center justify-between" aria-label="Principal">
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-[var(--accent-primary)] to-[var(--accent-secondary)] shadow-[var(--shadow-glow-purple)]"><Disc3 size={19} /></span>
+            <OdysseyMark size={40} className="shrink-0 shadow-[var(--shadow-glow-purple)] rounded-xl" />
             <span className="font-display text-sm font-bold uppercase tracking-[0.22em]">Odyssey Tracker</span>
           </div>
           <div className="flex items-center gap-4">

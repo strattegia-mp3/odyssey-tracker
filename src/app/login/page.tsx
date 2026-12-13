@@ -17,7 +17,6 @@ import { signIn } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Music2,
   Zap,
   Clock,
   Trophy,
@@ -28,6 +27,7 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Suspense } from "react";
+import { OdysseyMark } from "@/components/brand/OdysseyMark";
 
 const SPOTIFY_GREEN = "#1DB954";
 
@@ -199,9 +199,7 @@ function LoginContent() {
           }}
           className="flex items-center gap-3 mb-8"
         >
-          <div className="w-12 h-12 rounded-2xl flex items-center justify-center bg-gradient-to-br from-[var(--accent-primary)] to-[var(--accent-secondary)] shadow-[var(--shadow-glow-purple)]">
-            <Music2 size={22} className="text-white" />
-          </div>
+          <OdysseyMark size={48} className="shrink-0 rounded-2xl shadow-[var(--shadow-glow-purple)]" />
           <div>
             <p className="font-display font-bold text-base tracking-widest uppercase text-[var(--text-primary)]">
               {dict.nav.brand}

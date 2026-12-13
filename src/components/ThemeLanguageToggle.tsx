@@ -10,7 +10,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Moon,
   Sun,
-  Music2,
   RefreshCw,
   Languages,
   LogOut,
@@ -23,6 +22,7 @@ import { signOut, useSession } from "next-auth/react";
 
 import { useTheme } from "@/contexts/ThemeContext";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { OdysseyMark } from "@/components/brand/OdysseyMark";
 import { LastFmConnect } from "@/components/dashboard/LastFmConnect";
 import type { SyncState } from "@/types";
 
@@ -289,14 +289,8 @@ export function Header({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         {/* Brand */}
         <div className="flex items-center gap-3 min-w-0">
-          <div
-            className="
-            relative flex items-center justify-center w-9 h-9 rounded-xl shrink-0
-            bg-gradient-to-br from-[var(--accent-primary)] to-[var(--accent-secondary)]
-            shadow-[var(--shadow-glow-purple)]
-          "
-          >
-            <Music2 size={17} className="text-white" />
+          <div className="relative shrink-0">
+            <OdysseyMark size={36} className="rounded-xl shadow-[var(--shadow-glow-purple)]" />
             <span className="absolute inset-0 rounded-xl ring-1 ring-[var(--accent-primary)] opacity-60 pulse-ring" />
           </div>
           <div className="min-w-0">
