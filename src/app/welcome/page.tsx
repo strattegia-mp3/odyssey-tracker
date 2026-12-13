@@ -50,8 +50,18 @@ function WelcomeContent() {
       if (!response.ok || !json.ok) {
         throw new Error(json.error ?? "Não foi possível salvar seu nome.");
       }
-      await update();
-      router.replace(destination);
+      // No Auth.js, update() sem payload faz apenas um GET da sessão e não
+      // reemite o JWT. Enviamos um payload para disparar o callback jwt com
+      // trigger "update"; é ele que sincroniza profileNameCompleted no cookie
+      // que o proxy usa antes de liberar o dashboard.
+      const refreshedSession = await update({ profileNameCompleted: true });
+      if (!refreshedSession?.user?.profileNameCompleted) {
+        throw new Error("Seu nome foi salvo, mas não foi possível atualizar a sessão. Tente novamente.");
+      }
+
+      // Navegação completa: garante que o proxy já leia o JWT recém-emitido,
+      // evitando que a rota protegida redirecione de volta para /welcome.
+      window.location.assign(destination);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar seu nome.");
       setSubmitting(false);
