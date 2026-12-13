@@ -70,6 +70,7 @@ function LoginContent() {
   const searchParams = useSearchParams();
   const [isLoading, setIsLoading] = useState(false);
   const [isListenBrainzLoading, setIsListenBrainzLoading] = useState(false);
+  const [listenBrainzError, setListenBrainzError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [isEmailLoading, setIsEmailLoading] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
@@ -108,13 +109,33 @@ function LoginContent() {
 
   async function handleListenBrainzStart() {
     setIsListenBrainzLoading(true);
-    // This UUID is an anonymous, browser-local identity—not a username or
-    // password. Auth.js stores the actual signed session in its cookie.
-    await signIn("listenbrainz-guest", {
-      guestId: crypto.randomUUID(),
-      callbackUrl: "/sources",
-    });
-    setIsListenBrainzLoading(false);
+    setListenBrainzError(null);
+    try {
+      // This UUID is an anonymous, browser-local identity—not a username or
+      // password. Auth.js stores the actual signed session in its cookie.
+      const result = await signIn("listenbrainz-guest", {
+        guestId: crypto.randomUUID(),
+        callbackUrl: "/sources",
+        redirect: false,
+      });
+
+      if (!result?.ok || !result.url) {
+        throw new Error(
+          result?.error === "Configuration"
+            ? "A autenticação ainda não está configurada no servidor. Tente novamente após o próximo deploy."
+            : "Não foi possível iniciar sua sessão. Verifique se o banco de dados do Odyssey está disponível e tente novamente.",
+        );
+      }
+
+      window.location.assign(result.url);
+    } catch (cause) {
+      setListenBrainzError(
+        cause instanceof Error
+          ? cause.message
+          : "Não foi possível iniciar sua sessão. Tente novamente.",
+      );
+      setIsListenBrainzLoading(false);
+    }
   }
 
   async function handleEmailLogin(event: FormEvent<HTMLFormElement>) {
@@ -340,6 +361,11 @@ function LoginContent() {
             </>
           )}
         </motion.button>
+        {listenBrainzError && (
+          <p role="alert" className="mt-3 text-center text-xs leading-relaxed text-red-400">
+            {listenBrainzError}
+          </p>
+        )}
         <p className="mt-3 text-center text-xs leading-relaxed text-[var(--text-tertiary)]">
           Sem Spotify e sem senha. Sua sessão fica neste navegador; conecte um perfil público na próxima etapa.
         </p>
