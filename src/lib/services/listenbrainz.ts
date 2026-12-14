@@ -1,3 +1,5 @@
+import { normalizeMusicBrainzId, normalizeMusicText, sanitizeMusicText } from "@/lib/services/music-normalization";
+
 const BASE_URL = "https://api.listenbrainz.org/1";
 const USER_AGENT = "OdysseyTracker/0.1 (https://odyssey-tracker.vercel.app)";
 
@@ -67,12 +69,19 @@ export async function getListenBrainzListenPage(
   const listens = rawListens.flatMap((listen) => {
     const metadata = listen.track_metadata;
     if (!listen.listened_at || !metadata?.track_name || !metadata.artist_name) return [];
-    const recordingMbid = metadata.additional_info?.recording_mbid ?? null;
+    const trackName = sanitizeMusicText(metadata.track_name);
+    const artistName = sanitizeMusicText(metadata.artist_name);
+    const releaseName = sanitizeMusicText(metadata.release_name);
+    if (!trackName || !artistName) return [];
+    const recordingMbid = normalizeMusicBrainzId(metadata.additional_info?.recording_mbid);
     const rawDuration = metadata.additional_info?.duration_ms ?? metadata.additional_info?.duration;
     const duration = typeof rawDuration === "string" ? Number(rawDuration) : rawDuration;
-    const durationMs = typeof duration === "number" && Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null;
+    // A duration beyond two hours almost always represents malformed source
+    // metadata rather than a recording length. Keep the listen, not the value.
+    const durationMs = typeof duration === "number" && Number.isFinite(duration) && duration > 0 && duration <= 7_200_000 ? Math.round(duration) : null;
     const listenedAt = new Date(listen.listened_at * 1000);
-    return [{ listenedAt, trackName: metadata.track_name, artistName: metadata.artist_name, releaseName: metadata.release_name ?? null, recordingMbid, durationMs, dedupeKey: `${listen.listened_at}:${recordingMbid ?? metadata.track_name}:${metadata.artist_name}` }];
+    const identity = recordingMbid ?? `${normalizeMusicText(trackName)}:${normalizeMusicText(artistName)}`;
+    return [{ listenedAt, trackName, artistName, releaseName, recordingMbid, durationMs, dedupeKey: `${listen.listened_at}:${identity}` }];
   });
   return { listens, scanned: rawListens.length, oldestTimestamp: timestamps.length ? Math.min(...timestamps) : null };
 }

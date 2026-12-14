@@ -69,6 +69,9 @@ export async function GET(request: NextRequest): Promise<NextResponse<ApiResult<
         : metadata?.status === "NO_MATCH"
           ? "unmatched"
           : "pending";
+      const quality = status === "resolved"
+        ? (metadata?.qualityScore ?? metadata?.confidence ?? 0) >= 90 ? "verified" : "review"
+        : status === "unmatched" ? "unmatched" : "pending";
       return {
         key: `${row.musicMetadataId ?? row.recordingMbid ?? "text"}:${row.artistName}:${row.trackName}:${row.releaseName ?? ""}`,
         title,
@@ -86,6 +89,9 @@ export async function GET(request: NextRequest): Promise<NextResponse<ApiResult<
           tags: metadata?.tags ?? [],
           coverArtUrl: metadata?.coverArtUrl ?? null,
           confidence: metadata?.confidence ?? null,
+          qualityScore: metadata?.qualityScore ?? null,
+          qualityFlags: metadata?.qualityFlags ?? [],
+          quality,
           source: metadata?.source === "RECORDING_MBID"
             ? "recording_mbid"
             : metadata?.source === "TEXT_SEARCH"
@@ -109,6 +115,12 @@ export async function GET(request: NextRequest): Promise<NextResponse<ApiResult<
       enriched: allItems.filter((item) => matchesScope(item, "enriched")).length,
       unmatched: allItems.filter((item) => matchesScope(item, "unmatched")).length,
     };
+    const quality = {
+      verified: allItems.filter((item) => item.metadata.quality === "verified").length,
+      review: allItems.filter((item) => item.metadata.quality === "review").length,
+      pending: allItems.filter((item) => item.metadata.quality === "pending").length,
+      unmatched: allItems.filter((item) => item.metadata.quality === "unmatched").length,
+    };
     const filtered = allItems.filter((item) => {
       const searchable = `${item.title} ${item.artist} ${item.album ?? ""} ${item.metadata.tags.join(" ")}`.toLocaleLowerCase("pt-BR");
       return matchesScope(item, scope) && (!query || searchable.includes(query));
@@ -123,7 +135,7 @@ export async function GET(request: NextRequest): Promise<NextResponse<ApiResult<
     const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
     const page = Math.min(requestedPage, totalPages);
     const items = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-    return NextResponse.json({ ok: true, data: { items, total: filtered.length, page, pageSize: PAGE_SIZE, totalPages, facets } });
+    return NextResponse.json({ ok: true, data: { items, total: filtered.length, page, pageSize: PAGE_SIZE, totalPages, facets, quality } });
   } catch (error) {
     console.error("[GET /api/library]", error);
     return NextResponse.json({ ok: false, error: "Não foi possível carregar a biblioteca." }, { status: 500 });

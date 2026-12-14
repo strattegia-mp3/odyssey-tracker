@@ -433,6 +433,9 @@ export interface LibraryTrack {
     tags: string[];
     coverArtUrl: string | null;
     confidence: number | null;
+    qualityScore: number | null;
+    qualityFlags: string[];
+    quality: "verified" | "review" | "pending" | "unmatched";
     source: "recording_mbid" | "text_search" | null;
   };
 }
@@ -448,6 +451,12 @@ export interface LibraryPage {
     epic: number;
     duration: number;
     enriched: number;
+    unmatched: number;
+  };
+  quality: {
+    verified: number;
+    review: number;
+    pending: number;
     unmatched: number;
   };
 }

@@ -87,6 +87,11 @@ export default function LibraryPage() {
               <Insight label="Enriquecidas" value={data?.facets.enriched ?? "—"} icon={<Database size={15} />} />
             </div>
           </div>
+          <div className="mt-6 grid gap-3 border-t border-white/5 pt-5 sm:grid-cols-3">
+            <QualityInsight label="Confirmadas" value={data?.quality.verified} detail="identidade validada" tone="cyan" />
+            <QualityInsight label="Em análise" value={(data?.quality.pending ?? 0) + (data?.quality.review ?? 0)} detail="não entram como dado confirmado" tone="violet" />
+            <QualityInsight label="Sem match seguro" value={data?.quality.unmatched} detail="histórico preservado sem inventar dados" tone="neutral" />
+          </div>
         </section>
 
         <section className="mt-7 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
@@ -137,12 +142,17 @@ function Insight({ label, value, icon }: { label: string; value: number | string
   return <div className="min-w-28 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)]/60 px-3 py-2.5"><p className="flex items-center gap-1.5 text-[0.65rem] uppercase tracking-wide text-[var(--text-tertiary)]">{icon}{label}</p><p className="mt-1 font-stat text-lg font-bold text-[var(--text-primary)]">{typeof value === "number" ? value.toLocaleString("pt-BR") : value}</p></div>;
 }
 
+function QualityInsight({ label, value, detail, tone }: { label: string; value?: number; detail: string; tone: "cyan" | "violet" | "neutral" }) {
+  const color = tone === "cyan" ? "text-cyan-200" : tone === "violet" ? "text-violet-200" : "text-[var(--text-secondary)]";
+  return <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-base)]/45 px-3 py-3"><p className="text-[0.67rem] font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]">{label}</p><p className={`mt-1 font-stat text-xl font-bold ${color}`}>{value?.toLocaleString("pt-BR") ?? "—"}</p><p className="mt-0.5 text-[0.68rem] text-[var(--text-tertiary)]">{detail}</p></div>;
+}
+
 function LibraryRow({ track }: { track: import("@/types").LibraryTrack }) {
   const epic = (track.durationMs ?? 0) >= 8 * 60 * 1000;
   return <article className="grid gap-4 px-4 py-4 sm:px-5 md:grid-cols-[minmax(18rem,1.4fr)_minmax(10rem,0.8fr)_auto_auto] md:items-center md:gap-5">
     <div className="flex min-w-0 gap-3">
       <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]" style={track.metadata.coverArtUrl ? { backgroundImage: `linear-gradient(rgba(8,11,18,.25), rgba(8,11,18,.25)), url(${track.metadata.coverArtUrl})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>{!track.metadata.coverArtUrl && <Music2 size={18} className="text-[var(--text-accent)]" />}</div>
-      <div className="min-w-0"><p className="truncate font-semibold text-[var(--text-primary)]">{track.title}</p><p className="mt-0.5 truncate text-sm text-[var(--text-secondary)]">{track.artist}</p><div className="mt-2 flex flex-wrap gap-1.5">{epic && <Badge tone="gold">Épica</Badge>}{track.metadata.status === "resolved" ? <Badge tone="cyan">MusicBrainz</Badge> : track.metadata.status === "pending" ? <Badge tone="neutral">Aguardando dados</Badge> : <Badge tone="neutral">Sem correspondência</Badge>}</div></div>
+      <div className="min-w-0"><p className="truncate font-semibold text-[var(--text-primary)]">{track.title}</p><p className="mt-0.5 truncate text-sm text-[var(--text-secondary)]">{track.artist}</p><div className="mt-2 flex flex-wrap gap-1.5">{epic && <Badge tone="gold">Épica</Badge>}{track.metadata.quality === "verified" ? <Badge tone="cyan">Dados confirmados</Badge> : track.metadata.quality === "review" ? <Badge tone="neutral">Em revisão</Badge> : track.metadata.status === "pending" ? <Badge tone="neutral">Aguardando dados</Badge> : <Badge tone="neutral">Sem match seguro</Badge>}</div></div>
     </div>
     <div className="min-w-0"><p className="truncate text-sm text-[var(--text-secondary)]">{track.album ?? "Lançamento não informado"}</p><div className="mt-1 flex flex-wrap gap-1.5">{track.metadata.releaseDate && <span className="inline-flex items-center gap-1 text-[0.68rem] text-[var(--text-tertiary)]"><CalendarDays size={11} />{track.metadata.releaseDate.slice(0, 4)}</span>}{track.metadata.tags.slice(0, 2).map((tag) => <span key={tag} className="inline-flex items-center gap-1 rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[0.65rem] text-violet-200"><Tag size={10} />{tag}</span>)}</div></div>
     <div className="flex items-center gap-2 text-sm text-[var(--text-secondary)]"><Clock3 size={14} className="text-[var(--text-tertiary)]" /><span className={epic ? "font-semibold text-amber-200" : ""}>{track.durationFormatted}</span></div>

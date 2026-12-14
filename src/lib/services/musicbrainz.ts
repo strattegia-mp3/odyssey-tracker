@@ -1,5 +1,13 @@
 import "server-only";
 
+import {
+  createCanonicalMusicKey,
+  normalizeMusicBrainzId,
+  normalizeMusicText,
+  normalizeTags,
+  normalizedSimilarity,
+} from "@/lib/services/music-normalization";
+
 const MUSICBRAINZ_BASE_URL = "https://musicbrainz.org/ws/2";
 const COVER_ART_BASE_URL = "https://coverartarchive.org";
 const USER_AGENT = "OdysseyTracker/0.1 (https://odyssey-tracker.vercel.app)";
@@ -27,6 +35,9 @@ export type MusicMetadataCandidate = {
   coverArtUrl: string | null;
   source: "RECORDING_MBID" | "TEXT_SEARCH";
   confidence: number;
+  canonicalKey: string;
+  qualityScore: number;
+  qualityFlags: string[];
 };
 
 type MusicBrainzArtist = { id?: string; name?: string };
@@ -46,25 +57,17 @@ type MusicBrainzRecording = {
   tags?: Array<{ name?: string; count?: number }>;
 };
 
-function clean(value: string): string {
-  return value
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 export function createMusicLookupKey(input: {
   recordingMbid?: string | null;
   trackName: string;
   artistName: string;
   releaseName?: string | null;
 }) {
-  if (input.recordingMbid) return `mbid:${input.recordingMbid.toLowerCase()}`;
+  const recordingMbid = normalizeMusicBrainzId(input.recordingMbid);
+  if (recordingMbid) return `mbid:${recordingMbid}`;
   // PostgreSQL text cannot contain NUL (\u0000). JSON keeps boundaries between
   // normalized fields without risking ambiguous concatenation or invalid bytes.
-  return `text:${JSON.stringify([clean(input.artistName), clean(input.trackName), clean(input.releaseName ?? "")])}`;
+  return `text:${JSON.stringify([normalizeMusicText(input.artistName), normalizeMusicText(input.trackName), normalizeMusicText(input.releaseName)])}`;
 }
 
 const sleep = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
@@ -105,32 +108,61 @@ async function musicBrainzRequest<T>(path: string): Promise<T> {
 
 function chooseRelease(releases: MusicBrainzRelease[] | undefined, wantedAlbum: string | null) {
   if (!releases?.length) return null;
-  const wanted = clean(wantedAlbum ?? "");
-  return releases.find((release) => wanted && clean(release.title ?? "") === wanted)
+  const wanted = normalizeMusicText(wantedAlbum);
+  return releases.find((release) => wanted && normalizeMusicText(release.title) === wanted)
     ?? releases.find((release) => release["release-group"]?.["primary-type"] === "Album")
     ?? releases[0]
     ?? null;
 }
 
-function toCandidate(recording: MusicBrainzRecording, source: MusicMetadataCandidate["source"], confidence: number, wantedAlbum: string | null): MusicMetadataCandidate | null {
+function toCandidate(
+  recording: MusicBrainzRecording,
+  source: MusicMetadataCandidate["source"],
+  confidence: number,
+  input: { trackName: string; artistName: string; releaseName: string | null },
+): MusicMetadataCandidate | null {
   if (!recording.id || !recording.title) return null;
-  const release = chooseRelease(recording.releases, wantedAlbum);
+  const release = chooseRelease(recording.releases, input.releaseName);
   const credits = recording["artist-credit"] ?? [];
   const artistName = credits.map((credit) => credit.name ?? credit.artist?.name ?? "").filter(Boolean).join(", ");
+  if (!artistName) return null;
+  const titleSimilarity = normalizedSimilarity(input.trackName, recording.title);
+  const artistSimilarity = normalizedSimilarity(input.artistName, artistName);
+  const releaseSimilarity = input.releaseName && release?.title
+    ? normalizedSimilarity(input.releaseName, release.title)
+    : 1;
+  // A text hit must independently resemble both the title and artist. This
+  // prevents a high MusicBrainz search score from attaching a cover/remaster
+  // or a completely different artist to a user's history.
+  if (source === "TEXT_SEARCH" && (titleSimilarity < 0.84 || artistSimilarity < 0.8)) return null;
+  const qualityFlags = [
+    ...(source === "TEXT_SEARCH" ? ["text_verified"] : ["recording_id_verified"]),
+    ...(titleSimilarity < 0.999 ? ["title_variant"] : []),
+    ...(artistSimilarity < 0.999 ? ["artist_variant"] : []),
+    ...(releaseSimilarity < 0.7 ? ["release_variant"] : []),
+    ...(typeof recording.length !== "number" || recording.length <= 0 ? ["duration_missing"] : []),
+  ];
+  const qualityScore = source === "RECORDING_MBID"
+    ? 100
+    : Math.min(99, Math.max(0, Math.round(confidence * 0.45 + titleSimilarity * 30 + artistSimilarity * 25)));
+  if (source === "TEXT_SEARCH" && qualityScore < 90) return null;
   return {
-    recordingMbid: recording.id,
+    recordingMbid: normalizeMusicBrainzId(recording.id),
     releaseMbid: release?.id ?? null,
     releaseGroupMbid: release?.["release-group"]?.id ?? null,
     artistMbids: credits.flatMap((credit) => credit.artist?.id ? [credit.artist.id] : []),
     title: recording.title,
     artistName: artistName || "Artista desconhecido",
-    albumName: release?.title ?? wantedAlbum,
+    albumName: release?.title ?? input.releaseName,
     releaseDate: release?.date ?? null,
     durationMs: typeof recording.length === "number" && recording.length > 0 ? recording.length : null,
-    tags: (recording.tags ?? []).filter((tag) => (tag.count ?? 0) > 0 && tag.name).sort((a, b) => (b.count ?? 0) - (a.count ?? 0)).slice(0, 6).flatMap((tag) => tag.name ? [tag.name] : []),
+    tags: normalizeTags((recording.tags ?? []).filter((tag) => (tag.count ?? 0) > 0).sort((a, b) => (b.count ?? 0) - (a.count ?? 0)).map((tag) => tag.name)),
     coverArtUrl: release?.id ? `${COVER_ART_BASE_URL}/release/${release.id}/front-250` : null,
     source,
     confidence,
+    canonicalKey: createCanonicalMusicKey(input),
+    qualityScore,
+    qualityFlags,
   };
 }
 
@@ -153,7 +185,7 @@ export async function resolveMusicMetadata(input: {
       const recording = await musicBrainzRequest<MusicBrainzRecording>(
         `/recording/${encodeURIComponent(input.recordingMbid)}?inc=artists+releases+tags&fmt=json`,
       );
-      return toCandidate(recording, "RECORDING_MBID", 100, input.releaseName);
+      return toCandidate(recording, "RECORDING_MBID", 100, input);
     }
 
     const result = await musicBrainzRequest<{ recordings?: MusicBrainzRecording[] }>(
@@ -164,7 +196,7 @@ export async function resolveMusicMetadata(input: {
     // MusicBrainz scores 0–100. Text matches need a stricter threshold because
     // imported plays can contain remasters, covers and similarly named tracks.
     if (!candidate || score < 90) return null;
-    return toCandidate(candidate, "TEXT_SEARCH", score, input.releaseName);
+    return toCandidate(candidate, "TEXT_SEARCH", score, input);
   } catch (error) {
     if (error instanceof Error && error.message === "METADATA_NOT_FOUND") return null;
     throw error;
