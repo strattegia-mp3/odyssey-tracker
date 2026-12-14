@@ -1108,9 +1108,14 @@ export default function DashboardPage() {
                 <span className="text-xs text-[var(--text-tertiary)] hidden sm:block">
                   {isListenBrainzSource ? `${tracks.length} faixas analisadas` : "Top 10"}
                 </span>
-                {isListenBrainzSource && <Link href="/library" className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-accent)] bg-violet-500/10 px-2.5 py-1.5 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/20">
-                  Biblioteca completa <ChevronRight size={13} />
-                </Link>}
+                {isListenBrainzSource && <div className="flex flex-wrap items-center gap-2">
+                  <Link href="/reports" className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-400/20 bg-cyan-400/5 px-2.5 py-1.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-400/10">
+                    Relatórios <TrendingUp size={13} />
+                  </Link>
+                  <Link href="/library" className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-accent)] bg-violet-500/10 px-2.5 py-1.5 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/20">
+                    Biblioteca completa <ChevronRight size={13} />
+                  </Link>
+                </div>}
               </div>
             </div>
             {isListenBrainzSource && (

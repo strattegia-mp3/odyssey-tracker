@@ -452,6 +452,37 @@ export interface LibraryPage {
   };
 }
 
+export type ListeningReportPeriod = "30d" | "90d" | "year" | "all";
+
+/** Behavioural listening report derived only from imported ListenBrainz events. */
+export interface ListeningReport {
+  period: ListeningReportPeriod;
+  periodLabel: string;
+  firstListenAt: string | null;
+  latestListenAt: string | null;
+  listens: number;
+  previousPeriodListens: number | null;
+  activeDays: number;
+  uniqueTracks: number;
+  uniqueArtists: number;
+  uniqueAlbums: number;
+  knownDurationListens: number;
+  totalKnownDurationMs: number;
+  epicListens: number;
+  longestStreakDays: number;
+  currentStreakDays: number;
+  averageListensPerActiveDay: number;
+  peakDay: { date: string; listens: number } | null;
+  peakHour: { hour: number; listens: number } | null;
+  favoriteTimeOfDay: { label: string; listens: number } | null;
+  dailyActivity: Array<{ date: string; listens: number; epicListens: number }>;
+  hourlyActivity: Array<{ hour: number; listens: number }>;
+  weekdayActivity: Array<{ weekday: number; label: string; listens: number }>;
+  topArtists: Array<{ name: string; listens: number; knownDurationMs: number }>;
+  topAlbums: Array<{ name: string; artist: string; listens: number }>;
+  topTags: Array<{ name: string; listens: number }>;
+}
+
 /** Full dashboard payload returned by /api/dashboard. */
 export interface DashboardData {
   stats: OdysseyStats;

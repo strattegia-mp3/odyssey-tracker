@@ -15,6 +15,8 @@ import type {
   LibraryPage,
   LibraryTrackScope,
   LibraryTrackSort,
+  ListeningReport,
+  ListeningReportPeriod,
 } from "@/types";
 
 // ---------------------------------------------------------------------------
@@ -92,6 +94,14 @@ export function useLibraryExplorer(params: {
     `/api/library?${search.toString()}`,
     fetcher<LibraryPage>,
     { revalidateOnFocus: false, keepPreviousData: true, dedupingInterval: 20_000 },
+  );
+}
+
+export function useListeningReport(period: ListeningReportPeriod) {
+  return useSWR<ListeningReport>(
+    `/api/reports?period=${period}`,
+    fetcher<ListeningReport>,
+    { revalidateOnFocus: false, keepPreviousData: true, dedupingInterval: 30_000 },
   );
 }
 
