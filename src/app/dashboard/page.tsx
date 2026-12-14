@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
 import {
@@ -241,6 +242,37 @@ function LibrarySnapshot({ insights }: { insights: LibraryInsights }) {
       <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {facts.map((fact) => <div key={fact.label} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4"><p className="text-[0.65rem] font-medium uppercase tracking-wide text-[var(--text-tertiary)]">{fact.label}</p><p className="mt-2 font-stat text-lg font-bold text-[var(--text-primary)]">{fact.value}</p><p className="mt-1 text-xs text-[var(--text-secondary)]">{fact.detail}</p></div>)}
       </div>
+    </section>
+  );
+}
+
+function ListenBrainzProgressCard({ insights }: { insights: LibraryInsights }) {
+  const percent = insights.listenBrainzProcessedRate === null ? null : Math.round(insights.listenBrainzProcessedRate * 100);
+  const total = insights.totalListenEstimate;
+
+  return (
+    <section className="glass-card overflow-hidden border-[var(--border-accent)]">
+      <div className="flex flex-col gap-5 p-5 sm:p-6 md:flex-row md:items-center md:justify-between">
+        <div className="flex min-w-0 items-center gap-4">
+          <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-4 border-violet-500/15 bg-violet-500/10">
+            <span className="font-stat text-lg font-bold text-violet-200">{percent === null ? "—" : `${percent}%`}</span>
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2"><p className="font-display text-lg font-bold">Processamento do ListenBrainz</p><span className={`rounded-full px-2 py-1 text-[0.6rem] font-semibold uppercase tracking-wide ${insights.historyImportComplete ? "bg-emerald-500/10 text-emerald-300" : "bg-violet-500/10 text-violet-200"}`}>{insights.historyImportComplete ? "Completo" : "Em andamento"}</span></div>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              {total
+                ? `${insights.processedListens.toLocaleString("pt-BR")} de aproximadamente ${total.toLocaleString("pt-BR")} escutas verificadas.`
+                : `${insights.processedListens.toLocaleString("pt-BR")} escutas verificadas; o total do perfil ainda não está disponível.`}
+            </p>
+          </div>
+        </div>
+        <div className="w-full md:max-w-sm">
+          <div className="flex justify-between text-xs text-[var(--text-secondary)]"><span>{insights.historyImportComplete ? "Histórico disponível no Odyssey" : "Importação retomável"}</span><span>{percent === null ? "Sem estimativa" : `${percent}%`}</span></div>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-elevated)]"><div className="h-full rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-400 to-cyan-300 transition-[width] duration-700" style={{ width: `${percent ?? 0}%` }} /></div>
+          {!insights.historyImportComplete && <Link href="/sources" className="mt-3 inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[var(--text-accent)] transition hover:text-violet-300">Continuar importação <ChevronRight size={13} /></Link>}
+        </div>
+      </div>
+      <div className="border-t border-[var(--border-subtle)] bg-violet-500/5 px-5 py-3 text-xs text-[var(--text-secondary)] sm:px-6">O progresso é calculado pelas escutas verificadas no histórico público, não apenas pelas faixas que possuem duração.</div>
     </section>
   );
 }
@@ -1091,6 +1123,7 @@ export default function DashboardPage() {
           {isListenBrainzSource && insights && (
             <div className="mt-10 mb-12 space-y-6">
               <EpicityPanel insights={insights} />
+              <ListenBrainzProgressCard insights={insights} />
               <LibrarySnapshot insights={insights} />
             </div>
           )}

@@ -396,6 +396,10 @@ export interface LibraryInsights {
   mostActiveHour: { hour: number; listens: number } | null;
   topAlbum: { name: string; artist: string; listens: number } | null;
   mbidCoverageRate: number;
+  processedListens: number;
+  totalListenEstimate: number | null;
+  listenBrainzProcessedRate: number | null;
+  historyImportComplete: boolean;
 }
 
 export type TimelineFilter = "week" | "month" | "year";
