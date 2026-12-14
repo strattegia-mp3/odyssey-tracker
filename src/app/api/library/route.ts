@@ -74,6 +74,13 @@ export async function GET(request: NextRequest): Promise<NextResponse<ApiResult<
         : status === "unmatched" ? "unmatched" : "pending";
       return {
         key: `${row.musicMetadataId ?? row.recordingMbid ?? "text"}:${row.artistName}:${row.trackName}:${row.releaseName ?? ""}`,
+        identity: {
+          musicMetadataId: row.musicMetadataId,
+          recordingMbid: row.recordingMbid,
+          trackName: row.trackName,
+          artistName: row.artistName,
+          releaseName: row.releaseName,
+        },
         title,
         artist,
         album,

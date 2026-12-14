@@ -34,6 +34,7 @@ const PROTECTED_PREFIXES = [
   "/api/spotify",
   "/api/lastfm",
   "/api/tracks",
+  "/api/library",
   "/api/sources",
   "/api/listenbrainz",
   "/api/profile",

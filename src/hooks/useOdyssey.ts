@@ -13,6 +13,7 @@ import type {
   LastFmLinkResult,
   ApiResult,
   LibraryPage,
+  LibraryTrackDetail,
   LibraryTrackScope,
   LibraryTrackSort,
   ListeningReport,
@@ -96,6 +97,16 @@ export function useLibraryExplorer(params: {
     `/api/library?${search.toString()}`,
     fetcher<LibraryPage>,
     { revalidateOnFocus: false, keepPreviousData: true, dedupingInterval: 20_000 },
+  );
+}
+
+/** Full user-scoped details for an aggregated library recording. */
+export function useLibraryTrackDetail(search: Pick<URLSearchParams, "toString"> | null) {
+  const query = search?.toString() ?? "";
+  return useSWR<LibraryTrackDetail>(
+    query ? `/api/library/detail?${query}` : null,
+    fetcher<LibraryTrackDetail>,
+    { revalidateOnFocus: false, dedupingInterval: 30_000 },
   );
 }
 

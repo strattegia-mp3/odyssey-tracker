@@ -418,6 +418,13 @@ export type LibraryTrackSort = "plays" | "recent" | "duration" | "title";
 /** A paginated, aggregated recording from the imported ListenBrainz history. */
 export interface LibraryTrack {
   key: string;
+  identity: {
+    musicMetadataId: string | null;
+    recordingMbid: string | null;
+    trackName: string;
+    artistName: string;
+    releaseName: string | null;
+  };
   title: string;
   artist: string;
   album: string | null;
@@ -437,6 +444,30 @@ export interface LibraryTrack {
     qualityFlags: string[];
     quality: "verified" | "review" | "pending" | "unmatched";
     source: "recording_mbid" | "text_search" | null;
+  };
+}
+
+/** A complete, user-scoped view of one aggregated recording. */
+export interface LibraryTrackDetail {
+  track: LibraryTrack;
+  library: {
+    rank: number;
+    totalTracks: number;
+    totalListens: number;
+  };
+  epic: {
+    isEpic: boolean;
+    rank: number | null;
+    totalTracks: number;
+    knownDurationShare: number | null;
+  };
+  listening: {
+    firstListenedAt: string | null;
+    lastListenedAt: string | null;
+    totalListeningTimeMs: number;
+    recent: Array<{ listenedAt: string; durationMs: number | null }>;
+    activity: Array<{ date: string; listens: number }>;
+    activityTruncated: boolean;
   };
 }
 

@@ -124,7 +124,7 @@ export default function LibraryPage() {
             <div className="rounded-2xl border border-dashed border-[var(--border-default)] p-12 text-center"><Disc3 className="mx-auto text-[var(--text-tertiary)]" size={28} /><p className="mt-3 font-semibold text-[var(--text-primary)]">Nenhuma faixa encontrada</p><p className="mt-1 text-sm text-[var(--text-secondary)]">Ajuste sua busca ou seus filtros para explorar outro recorte.</p></div>
           ) : (
             <div className="overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]">
-              <div className="hidden grid-cols-[minmax(18rem,1.4fr)_minmax(10rem,0.8fr)_auto_auto] gap-5 border-b border-[var(--border-subtle)] px-5 py-3 text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)] md:grid"><span>Faixa</span><span>Álbum e metadados</span><span>Duração</span><span>Escutas</span></div>
+              <div className="hidden grid-cols-[minmax(18rem,1.4fr)_minmax(10rem,0.8fr)_auto_auto_auto] gap-5 border-b border-[var(--border-subtle)] px-5 py-3 text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)] md:grid"><span>Faixa</span><span>Álbum e metadados</span><span>Duração</span><span>Escutas</span><span className="sr-only">Detalhes</span></div>
               <div className="divide-y divide-[var(--border-subtle)]">{data?.items.map((track) => <LibraryRow key={track.key} track={track} />)}</div>
             </div>
           )}
@@ -149,7 +149,15 @@ function QualityInsight({ label, value, detail, tone }: { label: string; value?:
 
 function LibraryRow({ track }: { track: import("@/types").LibraryTrack }) {
   const epic = (track.durationMs ?? 0) >= 8 * 60 * 1000;
-  return <article className="grid gap-4 px-4 py-4 sm:px-5 md:grid-cols-[minmax(18rem,1.4fr)_minmax(10rem,0.8fr)_auto_auto] md:items-center md:gap-5">
+  const params = new URLSearchParams();
+  if (track.identity.musicMetadataId) params.set("metadataId", track.identity.musicMetadataId);
+  else {
+    params.set("track", track.identity.trackName);
+    params.set("artist", track.identity.artistName);
+    if (track.identity.releaseName) params.set("release", track.identity.releaseName);
+    if (track.identity.recordingMbid) params.set("recordingMbid", track.identity.recordingMbid);
+  }
+  return <article className="grid gap-4 px-4 py-4 transition-colors hover:bg-white/[0.025] sm:px-5 md:grid-cols-[minmax(18rem,1.4fr)_minmax(10rem,0.8fr)_auto_auto_auto] md:items-center md:gap-5">
     <div className="flex min-w-0 gap-3">
       <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]" style={track.metadata.coverArtUrl ? { backgroundImage: `linear-gradient(rgba(8,11,18,.25), rgba(8,11,18,.25)), url(${track.metadata.coverArtUrl})`, backgroundSize: "cover", backgroundPosition: "center" } : undefined}>{!track.metadata.coverArtUrl && <Music2 size={18} className="text-[var(--text-accent)]" />}</div>
       <div className="min-w-0"><p className="truncate font-semibold text-[var(--text-primary)]">{track.title}</p><p className="mt-0.5 truncate text-sm text-[var(--text-secondary)]">{track.artist}</p><div className="mt-2 flex flex-wrap gap-1.5">{epic && <Badge tone="gold">Épica</Badge>}{track.metadata.quality === "verified" ? <Badge tone="cyan">Dados confirmados</Badge> : track.metadata.quality === "review" ? <Badge tone="neutral">Em revisão</Badge> : track.metadata.status === "pending" ? <Badge tone="neutral">Aguardando dados</Badge> : <Badge tone="neutral">Sem match seguro</Badge>}</div></div>
@@ -157,6 +165,7 @@ function LibraryRow({ track }: { track: import("@/types").LibraryTrack }) {
     <div className="min-w-0"><p className="truncate text-sm text-[var(--text-secondary)]">{track.album ?? "Lançamento não informado"}</p><div className="mt-1 flex flex-wrap gap-1.5">{track.metadata.releaseDate && <span className="inline-flex items-center gap-1 text-[0.68rem] text-[var(--text-tertiary)]"><CalendarDays size={11} />{track.metadata.releaseDate.slice(0, 4)}</span>}{track.metadata.tags.slice(0, 2).map((tag) => <span key={tag} className="inline-flex items-center gap-1 rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[0.65rem] text-violet-200"><Tag size={10} />{tag}</span>)}</div></div>
     <div className="flex items-center gap-2 text-sm text-[var(--text-secondary)]"><Clock3 size={14} className="text-[var(--text-tertiary)]" /><span className={epic ? "font-semibold text-amber-200" : ""}>{track.durationFormatted}</span></div>
     <div className="text-left md:text-right"><p className="font-stat text-lg font-bold text-[var(--text-primary)]">{track.playCount.toLocaleString("pt-BR")}</p><p className="text-[0.68rem] text-[var(--text-tertiary)]">última: {relativeDate(track.lastPlayedAt)}</p></div>
+    <Link href={`/library/track?${params.toString()}`} aria-label={`Ver detalhes de ${track.title}`} className="inline-flex h-9 w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-violet-400/50 hover:bg-violet-500/10 hover:text-violet-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"><span>Detalhes</span><ChevronRight size={14} /></Link>
   </article>;
 }
 
