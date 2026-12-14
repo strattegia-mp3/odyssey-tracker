@@ -24,6 +24,7 @@ import {
   ChartNoAxesCombined,
   Trophy,
   Radio,
+  Share2,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -152,6 +153,7 @@ const odysseyDestinations = [
   { href: "/dashboard", label: "Painel", detail: "Sua visão geral", icon: LayoutDashboard },
   { href: "/library", label: "Biblioteca", detail: "Faixas importadas", icon: LibraryBig },
   { href: "/reports", label: "Relatórios", detail: "Hábitos musicais", icon: ChartNoAxesCombined },
+  { href: "/recap", label: "Recap", detail: "Seu cartão compartilhável", icon: Share2 },
   { href: "/achievements", label: "Conquistas", detail: "Marcos da jornada", icon: Trophy },
   { href: "/profile", label: "Perfil", detail: "Conta e identidade", icon: User },
   { href: "/sources", label: "Importação", detail: "ListenBrainz", icon: Radio },

@@ -24,6 +24,7 @@ const PROTECTED_PREFIXES = [
   "/dashboard",
   "/library",
   "/reports",
+  "/recap",
   "/achievements",
   "/profile",
   "/sources",
@@ -105,7 +106,7 @@ export default async function proxy(req: NextRequest) {
       );
     }
     const welcomeUrl = new URL("/welcome", req.url);
-    if (["/sources", "/dashboard", "/library", "/reports", "/achievements", "/profile"].includes(pathname)) {
+    if (["/sources", "/dashboard", "/library", "/reports", "/recap", "/achievements", "/profile"].includes(pathname)) {
       welcomeUrl.searchParams.set("next", pathname);
     }
     return NextResponse.redirect(welcomeUrl);
