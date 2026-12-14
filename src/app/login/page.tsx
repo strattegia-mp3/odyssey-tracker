@@ -22,9 +22,7 @@ import {
   Trophy,
   ChevronRight,
   AlertCircle,
-  Waves,
   Mail,
-  CheckCircle2,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
@@ -64,6 +62,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   AccessDenied: "Acesso negado. Você cancelou a autorização no Spotify.",
   Configuration:
     "Erro de configuração do servidor. Verifique as variáveis de ambiente.",
+  EmailRateLimit:
+    "Por segurança, aguarde alguns minutos antes de solicitar outro link de acesso.",
   Default: "Ocorreu um erro durante o login. Tente novamente.",
 };
 
@@ -72,8 +72,6 @@ function LoginContent() {
   const { dict, locale } = useLanguage();
   const searchParams = useSearchParams();
   const [isLoading, setIsLoading] = useState(false);
-  const [isListenBrainzLoading, setIsListenBrainzLoading] = useState(false);
-  const [listenBrainzError, setListenBrainzError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [isEmailLoading, setIsEmailLoading] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
@@ -108,37 +106,6 @@ function LoginContent() {
     // A linha abaixo raramente é alcançada pois o NextAuth faz redirect
     // mas serve de safety net caso não haja redirect automático
     setIsLoading(false);
-  }
-
-  async function handleListenBrainzStart() {
-    setIsListenBrainzLoading(true);
-    setListenBrainzError(null);
-    try {
-      // This UUID is an anonymous, browser-local identity—not a username or
-      // password. Auth.js stores the actual signed session in its cookie.
-      const result = await signIn("listenbrainz-guest", {
-        guestId: crypto.randomUUID(),
-        callbackUrl: "/sources",
-        redirect: false,
-      });
-
-      if (!result?.ok || !result.url) {
-        throw new Error(
-          result?.error === "Configuration"
-            ? "A autenticação ainda não está configurada no servidor. Tente novamente após o próximo deploy."
-            : "Não foi possível iniciar sua sessão. Verifique se o banco de dados do Odyssey está disponível e tente novamente.",
-        );
-      }
-
-      window.location.assign(result.url);
-    } catch (cause) {
-      setListenBrainzError(
-        cause instanceof Error
-          ? cause.message
-          : "Não foi possível iniciar sua sessão. Tente novamente.",
-      );
-      setIsListenBrainzLoading(false);
-    }
   }
 
   async function handleEmailLogin(event: FormEvent<HTMLFormElement>) {
@@ -266,10 +233,10 @@ function LoginContent() {
         >
           <p className="mb-3 hidden text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-accent)] lg:block">Comece por aqui</p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--text-primary)] leading-tight mb-2">
-            Escolha como quer iniciar sua odisseia
+            Entre com uma identidade verificada
           </h1>
           <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-            Use seu histórico público, conecte o Spotify ou salve o acesso por e-mail. Você poderá alterar as fontes depois.
+            Seu histórico só é aberto após provar que você controla o e-mail ou a conta Spotify usada no acesso.
           </p>
         </motion.div>
 
@@ -323,14 +290,14 @@ function LoginContent() {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.45, duration: 0.4 }}
-            className="order-6 mt-5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] p-4"
+            className="order-2 mt-1 rounded-xl border border-violet-400/25 bg-[var(--bg-elevated)] p-4 shadow-[0_12px_32px_rgba(0,0,0,.12)]"
           >
             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
               <Mail size={16} className="text-[var(--text-accent)]" />
               Salvar sua jornada com e-mail
             </div>
             <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-              Receba um link seguro e acesse o mesmo dashboard em qualquer dispositivo.
+              Receba um link único, válido por 10 minutos, e acesse exclusivamente a sua biblioteca em qualquer dispositivo.
             </p>
             {emailSent ? (
               <p role="status" className="mt-3 text-sm text-emerald-300">
@@ -350,7 +317,7 @@ function LoginContent() {
                 />
                 <button
                   disabled={isEmailLoading}
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 text-xs font-semibold text-white disabled:opacity-60"
+                  className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {isEmailLoading ? <motion.span animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: "linear" }}><Mail size={14} /></motion.span> : <Mail size={14} />}
                   Enviar link
@@ -361,41 +328,7 @@ function LoginContent() {
           </motion.form>
         )}
 
-        <motion.button
-          onClick={handleListenBrainzStart}
-          disabled={isListenBrainzLoading || isLoading}
-          whileHover={{ scale: 1.02, y: -1 }}
-          whileTap={{ scale: 0.97 }}
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5, duration: 0.4 }}
-          className="order-2 flex h-14 w-full cursor-pointer items-center justify-center gap-3 rounded-xl bg-[var(--accent-primary)] px-4 text-sm font-semibold tracking-wide text-white shadow-[var(--shadow-glow-purple)] transition-all hover:-translate-y-0.5 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-        >
-          {isListenBrainzLoading ? (
-            <span className="flex items-center gap-2">
-              <motion.span
-                animate={{ rotate: 360 }}
-                transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-                className="w-4 h-4 border-2 border-violet-300/30 border-t-violet-300 rounded-full block"
-              />
-              Preparando sua jornada...
-            </span>
-          ) : (
-            <>
-              <Waves size={18} className="text-[var(--text-accent)]" />
-              Começar grátis com ListenBrainz
-              <ChevronRight size={16} className="ml-auto opacity-70" />
-            </>
-          )}
-        </motion.button>
-        {listenBrainzError && (
-          <p role="alert" className="order-3 mt-3 text-center text-xs leading-relaxed text-red-400">
-            {listenBrainzError}
-          </p>
-        )}
-        <p className="order-3 mt-3 flex items-start gap-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-          <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-emerald-400" /> Sem senha e sem cobrança. Na próxima etapa, você informa apenas seu perfil público.
-        </p>
+        {!magicLinkEnabled && <div className="order-2 mt-1 rounded-xl border border-amber-400/20 bg-amber-400/5 p-4 text-sm text-[var(--text-secondary)]"><ShieldCheck size={16} className="mr-2 inline text-amber-300" />O acesso por e-mail está temporariamente indisponível. Use Spotify para entrar com uma identidade verificada.</div>}
 
         <div className="order-4 my-6 flex items-center gap-3 text-[0.65rem] uppercase tracking-widest text-[var(--text-tertiary)]">
           <span className="h-px flex-1 bg-[var(--border-subtle)]" />

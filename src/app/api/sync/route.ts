@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 // =============================================================================
 
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { auth, getSpotifyAccessTokenForUser } from "@/lib/auth";
 import { syncUserData } from "@/lib/services/sync";
 import type { ApiResult } from "@/types";
 
@@ -23,13 +23,8 @@ export async function POST(): Promise<
     );
   }
 
-  if (session.error === "RefreshAccessTokenError") {
-    return NextResponse.json(
-      { ok: false, error: "Spotify token expired. Please sign in again." },
-      { status: 401 },
-    );
-  }
-  if (!session.spotifyAccessToken) {
+  const spotifyAccessToken = await getSpotifyAccessTokenForUser(session.user.id);
+  if (!spotifyAccessToken) {
     return NextResponse.json(
       { ok: false, error: "Conecte o Spotify para usar esta sincronização." },
       { status: 400 },
@@ -38,7 +33,7 @@ export async function POST(): Promise<
 
   const result = await syncUserData(
     session.user.id,
-    session.spotifyAccessToken,
+    spotifyAccessToken,
     session.user.lastFmUsername ?? null,
   );
 

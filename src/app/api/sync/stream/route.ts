@@ -19,7 +19,7 @@ export const runtime = "nodejs";
 // O cliente consome isso via EventSource (ver useOdyssey.ts → useSync).
 // =============================================================================
 
-import { auth } from "@/lib/auth";
+import { auth, getSpotifyAccessTokenForUser } from "@/lib/auth";
 import { syncUserData, type SyncProgressEvent } from "@/lib/services/sync";
 
 export const maxDuration = 300; // 5 minutos — mesmo limite do POST tradicional
@@ -35,15 +35,12 @@ export async function GET(): Promise<Response> {
     return new Response("Unauthorized", { status: 401 });
   }
 
-  if (session.error === "RefreshAccessTokenError") {
-    return new Response("Spotify session expired", { status: 401 });
-  }
-  if (!session.spotifyAccessToken) {
+  const spotifyAccessToken = await getSpotifyAccessTokenForUser(session.user.id);
+  if (!spotifyAccessToken) {
     return new Response("Spotify is not connected", { status: 400 });
   }
 
   const userId = session.user.id;
-  const spotifyAccessToken = session.spotifyAccessToken;
   const lastFmUsername = session.user.lastFmUsername ?? null;
 
   const stream = new ReadableStream({

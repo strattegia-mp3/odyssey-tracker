@@ -4,11 +4,10 @@
 
 import NextAuth from "next-auth";
 import SpotifyProvider from "next-auth/providers/spotify";
-import Credentials from "next-auth/providers/credentials";
 import Nodemailer from "next-auth/providers/nodemailer";
 import { PrismaAdapter } from "@auth/prisma-adapter";
+import { createHash } from "node:crypto";
 import prisma from "@/lib/prisma";
-import type { JWT } from "next-auth/jwt";
 
 const SPOTIFY_SCOPES = [
   "user-read-email",
@@ -18,22 +17,72 @@ const SPOTIFY_SCOPES = [
   "user-top-read",
 ].join(" ");
 
+const MAGIC_LINK_WINDOW_MS = 15 * 60 * 1_000;
+const MAGIC_LINK_MAX_ATTEMPTS = 5;
+
+function normalizeEmailAddress(value: string) {
+  const normalized = value.trim().toLocaleLowerCase("en-US");
+  const at = normalized.lastIndexOf("@");
+  if (at <= 0 || at === normalized.length - 1 || normalized.indexOf("@") !== at) {
+    throw new Error("E-mail inválido");
+  }
+  return normalized;
+}
+
+function emailIdentifierHash(email: string) {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret) throw new Error("AUTH_SECRET ausente");
+  return createHash("sha256").update(`${secret}:${normalizeEmailAddress(email)}`).digest("hex");
+}
+
+/** Atomically reserves a magic-link delivery slot without storing raw email. */
+async function reserveMagicLinkDelivery(email: string) {
+  const now = new Date();
+  const windowStart = new Date(now.getTime() - MAGIC_LINK_WINDOW_MS);
+  const identifierHash = emailIdentifierHash(email);
+
+  await prisma.authRateLimit.upsert({
+    where: { identifierHash },
+    create: { identifierHash, windowStartedAt: now, attempts: 0 },
+    update: {},
+  });
+  await prisma.authRateLimit.updateMany({
+    where: { identifierHash, windowStartedAt: { lt: windowStart } },
+    data: { windowStartedAt: now, attempts: 0 },
+  });
+  const reserved = await prisma.authRateLimit.updateMany({
+    where: { identifierHash, attempts: { lt: MAGIC_LINK_MAX_ATTEMPTS } },
+    data: { attempts: { increment: 1 } },
+  });
+  return reserved.count === 1;
+}
+
 const magicLinkProvider =
   process.env.EMAIL_SERVER && process.env.EMAIL_FROM
     ? Nodemailer({
         server: process.env.EMAIL_SERVER,
         from: process.env.EMAIL_FROM,
-        maxAge: 24 * 60 * 60,
+        // One use and a short lifetime reduce exposure from stale e-mails.
+        maxAge: 10 * 60,
+        normalizeIdentifier: normalizeEmailAddress,
       })
     : null;
 
-// ---------------------------------------------------------------------------
-// Token refresh helper
-// ---------------------------------------------------------------------------
+/**
+ * Resolves Spotify credentials only inside server-side route handlers. This
+ * prevents the provider access token from ever being exposed by /api/auth/session.
+ */
+export async function getSpotifyAccessTokenForUser(userId: string): Promise<string | null> {
+  const account = await prisma.account.findFirst({
+    where: { userId, provider: "spotify" },
+    orderBy: { id: "asc" },
+    select: { id: true, access_token: true, refresh_token: true, expires_at: true },
+  });
+  if (!account?.access_token) return null;
 
-async function refreshSpotifyToken(token: JWT): Promise<JWT> {
-  if (!token.spotifyRefreshToken) {
-    return { ...token, error: "RefreshAccessTokenError" };
+  const expiresAtMs = (account.expires_at ?? 0) * 1_000;
+  if (!account.refresh_token || Date.now() < expiresAtMs - 120_000) {
+    return account.access_token;
   }
 
   try {
@@ -41,48 +90,26 @@ async function refreshSpotifyToken(token: JWT): Promise<JWT> {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
-        Authorization: `Basic ${Buffer.from(
-          `${process.env.SPOTIFY_CLIENT_ID}:${process.env.SPOTIFY_CLIENT_SECRET}`,
-        ).toString("base64")}`,
+        Authorization: `Basic ${Buffer.from(`${process.env.SPOTIFY_CLIENT_ID}:${process.env.SPOTIFY_CLIENT_SECRET}`).toString("base64")}`,
       },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: token.spotifyRefreshToken,
-      }),
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: account.refresh_token }),
       cache: "no-store",
     });
+    const refreshed = await response.json() as { access_token?: string; expires_in?: number; refresh_token?: string };
+    if (!response.ok || !refreshed.access_token || !refreshed.expires_in) return null;
 
-    const refreshed = (await response.json()) as {
-      access_token: string;
-      expires_in: number;
-      refresh_token?: string;
-      error?: string;
-    };
-
-    if (!response.ok || refreshed.error) {
-      console.error("[Auth] Spotify refresh failed:", refreshed);
-      throw new Error(refreshed.error ?? `HTTP ${response.status}`);
-    }
-
-    console.log(
-      "[Auth] Token refreshed successfully. Expires in:",
-      refreshed.expires_in,
-      "s",
-    );
-
-    return {
-      ...token,
-      spotifyAccessToken: refreshed.access_token,
-      // Spotify só emite novo refresh_token quando o antigo está próximo de expirar
-      spotifyRefreshToken: refreshed.refresh_token ?? token.spotifyRefreshToken,
-      // FIX: garantir que o tempo de expiração seja setado em ms a partir de AGORA
-      spotifyAccessTokenExpiresAt: Date.now() + refreshed.expires_in * 1000,
-      error: undefined,
-    };
+    await prisma.account.update({
+      where: { id: account.id },
+      data: {
+        access_token: refreshed.access_token,
+        refresh_token: refreshed.refresh_token ?? account.refresh_token,
+        expires_at: Math.floor(Date.now() / 1_000) + refreshed.expires_in,
+      },
+    });
+    return refreshed.access_token;
   } catch (error) {
-    console.error("[Auth] Failed to refresh Spotify token:", error);
-    // Sinaliza erro para que o cliente possa forçar novo login
-    return { ...token, error: "RefreshAccessTokenError" };
+    console.error("[Auth] Server-side Spotify refresh failed", error);
+    return null;
   }
 }
 
@@ -97,53 +124,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   // Isso permite que o refresh aconteça no edge sem tocar no banco.
   session: {
     strategy: "jwt",
-    // FIX DA DURAÇÃO: 60 dias de sessão.
-    // O problema de "login muito curto" vinha do maxAge padrão (30 dias)
-    // combinado com o fato de que o token JWT expirava após 1h e o refresh
-    // não estava sendo persistido corretamente no cookie.
-    // Com maxAge: 60 dias e updateAge: 24h, o NextAuth só reescreve o cookie
-    // uma vez por dia, não a cada request — menos overhead e sessão mais estável.
-    maxAge: 60 * 24 * 60 * 60, // 60 dias em segundos
-    updateAge: 24 * 60 * 60, // Reescreve o cookie JWT apenas 1x/dia
+    // Persistente o bastante para uso cotidiano, mas limitada caso um
+    // dispositivo seja perdido. E-mail/OAuth continuam sendo a prova de posse.
+    maxAge: 30 * 24 * 60 * 60,
+    updateAge: 12 * 60 * 60,
   },
 
-  trustHost: true,
+  // Vercel protege o Host antes de encaminhar a requisição. Fora dela, uma
+  // aplicação em produção precisa declarar explicitamente um host confiável.
+  trustHost: process.env.NODE_ENV !== "production" || process.env.VERCEL === "1" || process.env.AUTH_TRUST_HOST === "true",
+  useSecureCookies: process.env.NODE_ENV === "production",
   debug: process.env.NODE_ENV === "development",
 
   providers: [
     ...(magicLinkProvider ? [magicLinkProvider] : []),
-    // A lightweight local identity for public ListenBrainz profiles. The client
-    // sends a random UUID; it is not a password and never identifies a person.
-    // The resulting session remains usable in this browser without Spotify.
-    Credentials({
-      id: "listenbrainz-guest",
-      name: "ListenBrainz",
-      credentials: {
-        guestId: { label: "Guest ID", type: "text" },
-      },
-      async authorize(credentials) {
-        const guestId = credentials?.guestId;
-        if (
-          typeof guestId !== "string" ||
-          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(guestId)
-        ) {
-          return null;
-        }
-
-        const id = `listenbrainz-${guestId}`;
-        return prisma.user.upsert({
-          where: { id },
-          create: {
-            id,
-            name: "Viajante ListenBrainz",
-            // This journey begins on /sources, so the Spotify/Last.fm
-            // onboarding must not block the dashboard APIs.
-            onboardingCompletedAt: new Date(),
-          },
-          update: {},
-        });
-      },
-    }),
     SpotifyProvider({
       clientId: process.env.SPOTIFY_CLIENT_ID!,
       clientSecret: process.env.SPOTIFY_CLIENT_SECRET!,
@@ -182,31 +176,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             .catch(() => null);
         }
 
-        const expiresAt = (account.expires_at ?? 0) * 1000;
-        console.log(
-          `[Auth] First login. Token expires at: ${new Date(expiresAt).toISOString()}`,
-        );
-
         return {
           ...token,
           sub: userId,
-          spotifyAccessToken: account.access_token!,
-          spotifyRefreshToken: account.refresh_token!,
-          spotifyAccessTokenExpiresAt: expiresAt,
           spotifyId: account.providerAccountId,
           lastFmUsername: dbUser?.lastFmUsername ?? null,
           spotifyProduct: dbUser?.spotifyProduct ?? null,
           onboardingCompleted: !!dbUser?.onboardingCompletedAt,
           profileNameCompleted: !!dbUser?.profileNameSetAt,
-        };
-      }
-
-      if (account?.provider === "listenbrainz-guest" && user) {
-        return {
-          ...token,
-          sub: user.id,
-          onboardingCompleted: true,
-          profileNameCompleted: false,
         };
       }
 
@@ -248,27 +225,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
       }
 
-      // Token do Spotify ainda válido (com margem de 2 minutos)
-      if (!token.spotifyAccessToken || !token.spotifyRefreshToken) {
-        return token;
-      }
-
-      if (Date.now() < (token.spotifyAccessTokenExpiresAt ?? 0) - 120_000) {
-        return token;
-      }
-
-      // Token expirado → tentar refresh
-      console.log("[Auth] Access token expired, refreshing...");
-      return refreshSpotifyToken(token);
+      return token;
     },
 
     // ------------------------------------------------------------------
     // session — formata o que o cliente recebe via useSession()
     // ------------------------------------------------------------------
     async session({ session, token }) {
-      session.spotifyAccessToken = token.spotifyAccessToken;
-      session.error = token.error;
-
       if (session.user) {
         // FIX: buscar lastFmUsername atualizado do DB (pode ter sido vinculado
         // após o login sem que o JWT seja reemitido)
@@ -303,7 +266,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // ------------------------------------------------------------------
     // signIn — persiste dados extras do perfil Spotify
     // ------------------------------------------------------------------
-    async signIn({ user, account, profile }) {
+    async signIn({ user, account, profile, email }) {
+      if (email?.verificationRequest) {
+        try {
+          if (!user.email || !(await reserveMagicLinkDelivery(user.email))) {
+            return "/login?error=EmailRateLimit";
+          }
+        } catch (error) {
+          // Fail closed: never issue an unthrottled ownership link if the
+          // database or signing secret is unavailable.
+          console.error("[Auth] Magic-link throttle unavailable", error);
+          return false;
+        }
+      }
+
       if (account?.provider === "spotify" && profile && user.id) {
         const spotifyProfile = profile as {
           id: string;

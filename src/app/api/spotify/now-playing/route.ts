@@ -5,7 +5,7 @@
 // =============================================================================
 
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { auth, getSpotifyAccessTokenForUser } from "@/lib/auth";
 import {
   getCurrentlyPlaying,
   formatDuration,
@@ -20,12 +20,13 @@ export async function GET(): Promise<NextResponse<ApiResult<Track | null>>> {
   if (!session?.user?.id) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
-  if (!session.spotifyAccessToken) {
+  const spotifyAccessToken = await getSpotifyAccessTokenForUser(session.user.id);
+  if (!spotifyAccessToken) {
     return NextResponse.json({ ok: true, data: null });
   }
 
   try {
-    const playing = await getCurrentlyPlaying(session.spotifyAccessToken);
+    const playing = await getCurrentlyPlaying(spotifyAccessToken);
 
     if (!playing?.item || !playing.is_playing) {
       return NextResponse.json({ ok: true, data: null });
@@ -60,7 +61,7 @@ export async function GET(): Promise<NextResponse<ApiResult<Track | null>>> {
       {
         headers: {
           // Light caching so frequent polls don't hammer Spotify
-          "Cache-Control": "s-maxage=10, stale-while-revalidate=5",
+          "Cache-Control": "private, no-store, max-age=0",
         },
       }
     );

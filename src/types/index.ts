@@ -22,8 +22,6 @@ declare module "next-auth" {
       /** true quando o usuário escolheu explicitamente como quer ser chamado */
       profileNameCompleted: boolean;
     } & DefaultSession["user"];
-    /** Spotify access token — forwarded to client for direct API calls if needed */
-    spotifyAccessToken?: string;
     error?: "RefreshAccessTokenError";
   }
 
@@ -36,9 +34,6 @@ declare module "next-auth" {
 
 declare module "next-auth/jwt" {
   interface JWT {
-    spotifyAccessToken?: string;
-    spotifyRefreshToken?: string;
-    spotifyAccessTokenExpiresAt?: number; // Unix timestamp ms
     spotifyId?: string;
     lastFmUsername: string | null;
     spotifyProduct: string | null;
@@ -46,7 +41,6 @@ declare module "next-auth/jwt" {
     onboardingCompleted: boolean;
     /** true quando o usuário concluiu a escolha do nome de perfil */
     profileNameCompleted: boolean;
-    error?: "RefreshAccessTokenError";
   }
 }
 

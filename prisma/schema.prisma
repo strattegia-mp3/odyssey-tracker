@@ -59,6 +59,17 @@ model VerificationToken {
   @@unique([identifier, token])
 }
 
+// Pseudonymous throttle for passwordless login delivery. The e-mail itself is
+// never stored here; identifierHash is derived with AUTH_SECRET.
+model AuthRateLimit {
+  identifierHash  String   @id
+  windowStartedAt DateTime
+  attempts        Int      @default(0)
+  updatedAt       DateTime @updatedAt
+
+  @@index([updatedAt])
+}
+
 // ---------------------------------------------------------------------------
 // USER
 // ---------------------------------------------------------------------------
