@@ -792,10 +792,16 @@ export async function buildDashboardData(
 // ---------------------------------------------------------------------------
 
 async function buildListenBrainzDashboardData(userId: string): Promise<DashboardData> {
-  const events = await prisma.listenBrainzListen.findMany({
-    where: { userId },
-    orderBy: { listenedAt: "desc" },
-  });
+  const [events, importState] = await Promise.all([
+    prisma.listenBrainzListen.findMany({
+      where: { userId },
+      orderBy: { listenedAt: "desc" },
+    }),
+    prisma.listenBrainzSource.aggregate({
+      where: { userId },
+      _max: { lastImportedAt: true },
+    }),
+  ]);
   const tracks = new Map<string, { title: string; artist: string; album: string; durationMs: number; plays: number; totalMs: number; lastPlayedAt: Date }>();
   const artists = new Map<string, { plays: number; totalMs: number }>();
   const days = new Map<string, { epicMinutes: number; epicPlays: number; listenCount: number }>();
@@ -824,5 +830,5 @@ async function buildListenBrainzDashboardData(userId: string): Promise<Dashboard
   const topEpicTracks: Track[] = [...tracks.values()].sort((a, b) => b.plays - a.plays).slice(0, 10).map((track, index) => ({ id: `listenbrainz-track-${index}`, title: track.title, artist: track.artist, album: track.album, albumArt: null, durationMs: track.durationMs, durationFormatted: track.durationMs > 0 ? formatDuration(track.durationMs) : "—", isEpic: track.durationMs >= EPIC_TRACK_THRESHOLD_MS, playCount: track.plays, completedPlays: 0, totalTimeListenedMs: track.totalMs, lastPlayedAt: track.lastPlayedAt.toISOString() }));
   const topArtists: Artist[] = [...artists.entries()].sort(([, a], [, b]) => b.plays - a.plays).slice(0, 6).map(([name, artist], index) => ({ id: `listenbrainz-artist-${index}`, name, imageUrl: null, genres: [], totalPlayCount: artist.plays, totalEpicPlayCount: artist.plays, totalListeningTimeMs: artist.totalMs, epicListeningTimeMs: artist.totalMs, rank: index + 1 }));
   const timeline = [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, day]) => ({ date, epicMinutes: Math.round(day.epicMinutes), totalMinutes: Math.round(day.epicMinutes), epicPlays: day.epicPlays, listenCount: day.listenCount }));
-  return { stats: { totalEpicListeningTimeMs: totalEpicMs, totalEpicTracksPlayed: totalEpicPlays, longestEpicSessionMs: Math.max(0, ...timeline.map((day) => day.epicMinutes * 60_000)), favoriteEpicArtist: topArtists[0]?.name ?? null, averageEpicTrackLengthMs: knownDurationEvents.length ? knownDurationEvents.reduce((sum, event) => sum + (event.durationMs ?? 0), 0) / knownDurationEvents.length : 0, epicCompletionRate: 0, lastSyncedAt: events[0]?.listenedAt.toISOString() ?? null, totalListens: events.length, knownDurationPlays: knownDurationEvents.length }, topEpicTracks, topArtists, recentEpicTracks: topEpicTracks.slice(0, 5), timeline, currentlyPlaying: null, dataSource: "listenbrainz" };
+  return { stats: { totalEpicListeningTimeMs: totalEpicMs, totalEpicTracksPlayed: totalEpicPlays, longestEpicSessionMs: Math.max(0, ...timeline.map((day) => day.epicMinutes * 60_000)), favoriteEpicArtist: topArtists[0]?.name ?? null, averageEpicTrackLengthMs: knownDurationEvents.length ? knownDurationEvents.reduce((sum, event) => sum + (event.durationMs ?? 0), 0) / knownDurationEvents.length : 0, epicCompletionRate: 0, lastSyncedAt: importState._max.lastImportedAt?.toISOString() ?? null, totalListens: events.length, knownDurationPlays: knownDurationEvents.length }, topEpicTracks, topArtists, recentEpicTracks: topEpicTracks.slice(0, 5), timeline, currentlyPlaying: null, dataSource: "listenbrainz" };
 }

@@ -54,10 +54,11 @@ function msToMinutes(ms: number): string {
 function formatRelative(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const m = Math.floor(diff / 60000);
-  if (m < 60) return `${m}m ago`;
+  if (m <= 0) return "agora";
+  if (m < 60) return `${m} min atrás`;
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
+  if (h < 24) return `${h} h atrás`;
+  return `${Math.floor(h / 24)} d atrás`;
 }
 // ---------------------------------------------------------------------------
 // Animation variants
@@ -86,6 +87,8 @@ interface StatCardProps {
   label: string;
   value: string;
   unit?: string;
+  detail?: string;
+  valueKind?: "number" | "artist";
   accent?: "purple" | "gold" | "neon";
   index?: number;
 }
@@ -95,6 +98,8 @@ function StatCard({
   label,
   value,
   unit,
+  detail,
+  valueKind = "number",
   accent = "purple",
   index = 0,
 }: StatCardProps) {
@@ -112,7 +117,7 @@ function StatCard({
     <motion.div
       variants={fadeUp}
       custom={index}
-      className={`glass-card p-5 flex flex-col gap-3 cursor-default ${glow[accent]}`}
+      className={`glass-card min-h-[184px] overflow-hidden p-5 flex flex-col gap-3 cursor-default ${glow[accent]}`}
     >
       <div
         className={`w-9 h-9 rounded-xl flex items-center justify-center bg-gradient-to-br ${iconStyle[accent]} border border-white/5`}
@@ -122,8 +127,13 @@ function StatCard({
       <p className="text-xs text-[var(--text-secondary)] tracking-wider uppercase font-medium leading-none">
         {label}
       </p>
-      <div className="flex items-baseline gap-1.5">
-        <span className="font-stat text-3xl font-bold text-[var(--text-primary)] leading-none tabular-nums">
+      <div className={valueKind === "artist" ? "mt-auto" : "flex items-baseline gap-1.5 mt-auto"}>
+        <span
+          title={valueKind === "artist" ? value : undefined}
+          className={valueKind === "artist"
+            ? "block max-w-full break-words font-display text-xl font-bold leading-[1.04] text-[var(--text-primary)] sm:text-2xl"
+            : "font-stat text-3xl font-bold text-[var(--text-primary)] leading-none tabular-nums"}
+        >
           {value}
         </span>
         {unit && (
@@ -131,6 +141,7 @@ function StatCard({
             {unit}
           </span>
         )}
+        {detail && <p className="mt-2 text-xs text-[var(--text-secondary)]">{detail}</p>}
       </div>
     </motion.div>
   );
@@ -778,6 +789,8 @@ export default function DashboardPage() {
             icon: <Trophy size={16} />,
             label: "Artista mais ouvido",
             value: stats.favoriteEpicArtist ?? "—",
+            detail: artists[0] ? `${artists[0].totalPlayCount.toLocaleString("pt-BR")} escutas no histórico` : undefined,
+            valueKind: "artist" as const,
             accent: "gold" as const,
           },
           {
@@ -819,6 +832,7 @@ export default function DashboardPage() {
           icon: <Trophy size={16} />,
           label: dict.stats.favoriteEpicArtist,
           value: stats.favoriteEpicArtist ?? "—",
+          valueKind: "artist" as const,
           accent: "gold" as const,
         },
         {
@@ -930,7 +944,7 @@ export default function DashboardPage() {
             <p className="mt-3 text-xs text-[var(--text-tertiary)] flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
               {effectiveLastSync
-                ? `${dict.hero.lastSync}: ${formatRelative(effectiveLastSync)}`
+                ? `${isListenBrainzMode ? "Última atualização" : dict.hero.lastSync}: ${formatRelative(effectiveLastSync)}`
                 : dict.hero.neverSynced}
             </p>
 
