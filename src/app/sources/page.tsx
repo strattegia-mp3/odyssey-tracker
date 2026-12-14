@@ -9,6 +9,8 @@ import {
   ChevronRight,
   Clock3,
   Loader2,
+  Database,
+  Sparkles,
   ShieldCheck,
   Waves,
 } from "lucide-react";
@@ -37,7 +39,7 @@ type HistoryResult = {
   totalImported?: number;
   totalScanned?: number;
   estimatedTotal?: number | null;
-  enrichment?: { resolved: number; linked: number; remaining: number; failed: number } | null;
+  enrichment?: { resolved: number; linked: number; remaining: number; failed: number; rateLimited: boolean; retryAfterMs: number | null } | null;
 };
 
 type BatchProgress = {
@@ -51,6 +53,9 @@ type BatchProgress = {
   completed: boolean;
   enrichedInBatch: number;
   metadataRemaining: number | null;
+  metadataRateLimited: boolean;
+  metadataRetryAfterMs: number | null;
+  statusLabel: string;
 };
 
 const LISTENS_PER_BATCH = 5_000;
@@ -127,6 +132,9 @@ export default function SourcesPage() {
     let completed = false;
     let enrichedInBatch = 0;
     let metadataRemaining: number | null = null;
+    let metadataRateLimited = false;
+    let metadataRetryAfterMs: number | null = null;
+    let statusLabel = "Preparando o próximo bloco…";
 
     const publishProgress = () => {
       const progress = {
@@ -140,6 +148,9 @@ export default function SourcesPage() {
         completed,
         enrichedInBatch,
         metadataRemaining,
+        metadataRateLimited,
+        metadataRetryAfterMs,
+        statusLabel,
       };
       setBatchProgress(progress);
       return progress;
@@ -148,6 +159,11 @@ export default function SourcesPage() {
     publishProgress();
     for (let page = 0; page < LISTENS_PER_BATCH / LISTENS_PER_PAGE; page += 1) {
       if (stopImportRef.current) return publishProgress();
+
+      statusLabel = `Importando página ${page + 1} de 5…`;
+      metadataRateLimited = false;
+      metadataRetryAfterMs = null;
+      publishProgress();
 
       const response = await fetch("/api/sources/listenbrainz/import", {
         method: "POST",
@@ -171,7 +187,17 @@ export default function SourcesPage() {
       completed = Boolean(json.data.completed) || !json.data.hasMore;
       enrichedInBatch += json.data.enrichment?.resolved ?? 0;
       metadataRemaining = json.data.enrichment?.remaining ?? metadataRemaining;
+      metadataRateLimited = Boolean(json.data.enrichment?.rateLimited);
+      metadataRetryAfterMs = json.data.enrichment?.retryAfterMs ?? null;
+      statusLabel = metadataRateLimited
+        ? "MusicBrainz pediu uma pequena pausa; suas escutas continuam protegidas."
+        : `Página ${page + 1} salva e catálogo atualizado.`;
       const progress = publishProgress();
+
+      const cooldownMs = metadataRetryAfterMs;
+      if (metadataRateLimited && cooldownMs && !stopImportRef.current) {
+        await new Promise((resolve) => window.setTimeout(resolve, Math.max(cooldownMs, 3_000)));
+      }
 
       if (completed || stopImportRef.current) return progress;
     }
@@ -389,6 +415,7 @@ export default function SourcesPage() {
                             <span className={`rounded-full px-2 py-1 text-[0.65rem] font-medium uppercase tracking-wider ${complete ? "bg-emerald-500/10 text-emerald-300" : "bg-violet-500/10 text-violet-300"}`}>
                               {complete ? "Histórico completo" : "Importação em andamento"}
                             </span>
+                            {importing && <span className="flex items-center gap-1.5 text-[0.68rem] font-medium text-cyan-200"><span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cyan-300/60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-cyan-300" /></span>Ao vivo</span>}
                           </div>
                           <div className="mt-5 grid gap-4 sm:grid-cols-3">
                             <p className="text-sm text-[var(--text-secondary)]">
@@ -406,7 +433,7 @@ export default function SourcesPage() {
                           </div>
                           {percent !== null && (
                             <div className="mt-5 flex items-center gap-3">
-                              <div className="progress-bar h-2 flex-1"><div className="progress-bar__fill" style={{ width: `${percent}%` }} /></div>
+                              <div className="progress-bar relative h-2 flex-1 overflow-hidden"><div className="progress-bar__fill transition-[width] duration-700 ease-out" style={{ width: `${percent}%` }} />{importing && <div className="absolute inset-y-0 w-24 animate-[pulse_1.2s_ease-in-out_infinite] bg-gradient-to-r from-transparent via-white/35 to-transparent" style={{ left: `${Math.max(0, percent - 8)}%` }} />}</div>
                               <span className="font-stat text-xs text-[var(--text-secondary)]">{percent}%</span>
                             </div>
                           )}
@@ -424,16 +451,23 @@ export default function SourcesPage() {
 
                             {importing && activeProgress ? (
                               <div className="mt-5" aria-live="polite">
+                                <div className="mb-4 grid grid-cols-3 gap-2 text-center text-[0.62rem] font-medium uppercase tracking-wide">
+                                  <div className="rounded-lg border border-violet-400/20 bg-violet-500/10 px-2 py-2 text-violet-200"><Waves className="mx-auto mb-1" size={14} />Escutas</div>
+                                  <div className={`rounded-lg border px-2 py-2 ${activeProgress.enrichedInBatch > 0 || cataloguingOnly ? "border-cyan-300/30 bg-cyan-400/10 text-cyan-100" : "border-[var(--border-subtle)] text-[var(--text-tertiary)]"}`}><Database className={`mx-auto mb-1 ${cataloguingOnly ? "animate-pulse" : ""}`} size={14} />Catálogo</div>
+                                  <div className={`rounded-lg border px-2 py-2 ${activeProgress.metadataRemaining === 0 ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-200" : "border-[var(--border-subtle)] text-[var(--text-tertiary)]"}`}><Sparkles className="mx-auto mb-1" size={14} />Métricas</div>
+                                </div>
                                 <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-                                  <span>{pauseRequested ? "Finalizando a etapa atual…" : cataloguingOnly ? "Catalogando metadados encontrados…" : `Processando etapa ${Math.min(5, Math.ceil(activeProgress.scannedInBatch / LISTENS_PER_PAGE) || 1)} de 5`}</span>
+                                  <span>{pauseRequested ? "Finalizando a etapa atual…" : activeProgress.metadataRateLimited ? "Aguardando o catálogo público…" : cataloguingOnly ? "Catalogando metadados encontrados…" : activeProgress.statusLabel}</span>
                                   <span>{cataloguingOnly ? `${activeProgress.enrichedInBatch} faixas` : `${formatNumber(activeProgress.scannedInBatch)} / ${formatNumber(LISTENS_PER_BATCH)}`}</span>
                                 </div>
                                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-base)]">
-                                  <div className="h-full rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-400 to-cyan-300 transition-all duration-500" style={{ width: `${batchPercent}%` }} />
+                                  <div className={`h-full rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-400 to-cyan-300 transition-all duration-700 ${activeProgress.metadataRateLimited ? "animate-pulse" : ""}`} style={{ width: `${batchPercent || (cataloguingOnly ? 100 : 0)}%` }} />
                                 </div>
                                 <p className="mt-3 text-xs leading-relaxed text-[var(--text-secondary)]">
                                   {pauseRequested
                                     ? "A pausa será aplicada assim que esta página de mil escutas e seus metadados terminarem."
+                                    : activeProgress.metadataRateLimited
+                                      ? `O MusicBrainz limita consultas públicas para manter o serviço gratuito. O Odyssey aguarda cerca de ${Math.ceil((activeProgress.metadataRetryAfterMs ?? 3_000) / 1_000)} segundos e continua sozinho.`
                                     : `O Odyssey importa as escutas e confirma metadados em seguida. ${activeProgress.enrichedInBatch} faixas verificadas neste bloco${activeProgress.metadataRemaining !== null ? ` · ${formatNumber(activeProgress.metadataRemaining)} aguardam` : ""}.`}
                                 </p>
                                 <button type="button" onClick={requestImportPause} disabled={pauseRequested} className="mt-4 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] px-4 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-60">

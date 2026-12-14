@@ -3,8 +3,8 @@ import "server-only";
 import prisma from "@/lib/prisma";
 import {
   createMusicLookupKey,
+  MusicBrainzRateLimitError,
   resolveMusicMetadata,
-  waitForMusicBrainzSlot,
 } from "@/lib/services/musicbrainz";
 
 type PendingListen = {
@@ -33,6 +33,8 @@ export type MusicEnrichmentResult = {
   failed: number;
   remaining: number;
   coverage: number;
+  rateLimited: boolean;
+  retryAfterMs: number | null;
 };
 
 /**
@@ -57,13 +59,14 @@ export async function enrichPendingMusicMetadata(
   let linked = 0;
   let noMatch = 0;
   let failed = 0;
+  let rateLimited = false;
+  let retryAfterMs: number | null = null;
 
   for (const listen of candidates) {
     const lookupKey = createMusicLookupKey(listen);
     try {
       let metadata = await prisma.musicMetadata.findUnique({ where: { lookupKey } });
       if (!metadata) {
-        await waitForMusicBrainzSlot();
         const result = await resolveMusicMetadata(listen);
         metadata = result?.recordingMbid
           ? await prisma.musicMetadata.findUnique({ where: { recordingMbid: result.recordingMbid } })
@@ -113,6 +116,11 @@ export async function enrichPendingMusicMetadata(
       if (metadata.status === "RESOLVED") resolved += 1;
       else noMatch += 1;
     } catch (error) {
+      if (error instanceof MusicBrainzRateLimitError) {
+        rateLimited = true;
+        retryAfterMs = error.retryAfterMs;
+        break;
+      }
       failed += 1;
       console.error("[Music metadata enrichment]", error);
     }
@@ -122,5 +130,5 @@ export async function enrichPendingMusicMetadata(
     prisma.listenBrainzListen.count({ where: { userId, musicMetadataId: null } }),
     prisma.listenBrainzListen.count({ where: { userId, musicMetadata: { is: { status: "RESOLVED" } } } }),
   ]);
-  return { attempted: candidates.length, resolved, linked, noMatch, failed, remaining, coverage };
+  return { attempted: candidates.length, resolved, linked, noMatch, failed, remaining, coverage, rateLimited, retryAfterMs };
 }

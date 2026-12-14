@@ -3,6 +3,15 @@ import "server-only";
 const MUSICBRAINZ_BASE_URL = "https://musicbrainz.org/ws/2";
 const COVER_ART_BASE_URL = "https://coverartarchive.org";
 const USER_AGENT = "OdysseyTracker/0.1 (https://odyssey-tracker.vercel.app)";
+const MIN_REQUEST_INTERVAL_MS = 1_500;
+const MAX_RETRIES = 2;
+let nextMusicBrainzRequestAt = 0;
+
+export class MusicBrainzRateLimitError extends Error {
+  constructor(public readonly retryAfterMs: number) {
+    super("MUSICBRAINZ_RATE_LIMIT");
+  }
+}
 
 export type MusicMetadataCandidate = {
   recordingMbid: string | null;
@@ -58,15 +67,40 @@ export function createMusicLookupKey(input: {
   return `text:${JSON.stringify([clean(input.artistName), clean(input.trackName), clean(input.releaseName ?? "")])}`;
 }
 
+const sleep = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+
+function retryAfterMs(response: Response, attempt: number) {
+  const value = response.headers.get("retry-after");
+  const seconds = value ? Number(value) : Number.NaN;
+  return Number.isFinite(seconds) && seconds > 0
+    ? Math.ceil(seconds * 1_000)
+    : 3_000 * (attempt + 1);
+}
+
+async function waitForGlobalMusicBrainzSlot() {
+  const wait = Math.max(0, nextMusicBrainzRequestAt - Date.now());
+  if (wait) await sleep(wait);
+  nextMusicBrainzRequestAt = Date.now() + MIN_REQUEST_INTERVAL_MS;
+}
+
 async function musicBrainzRequest<T>(path: string): Promise<T> {
-  const response = await fetch(`${MUSICBRAINZ_BASE_URL}${path}`, {
-    headers: { Accept: "application/json", "User-Agent": USER_AGENT },
-    cache: "no-store",
-  });
-  if (response.status === 404) throw new Error("METADATA_NOT_FOUND");
-  if (response.status === 503 || response.status === 429) throw new Error("MUSICBRAINZ_RATE_LIMIT");
-  if (!response.ok) throw new Error("MUSICBRAINZ_UNAVAILABLE");
-  return response.json() as Promise<T>;
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
+    await waitForGlobalMusicBrainzSlot();
+    const response = await fetch(`${MUSICBRAINZ_BASE_URL}${path}`, {
+      headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+      cache: "no-store",
+    });
+    if (response.status === 404) throw new Error("METADATA_NOT_FOUND");
+    if (response.status === 503 || response.status === 429) {
+      const delay = retryAfterMs(response, attempt);
+      nextMusicBrainzRequestAt = Math.max(nextMusicBrainzRequestAt, Date.now() + delay);
+      if (attempt < MAX_RETRIES) continue;
+      throw new MusicBrainzRateLimitError(delay);
+    }
+    if (!response.ok) throw new Error("MUSICBRAINZ_UNAVAILABLE");
+    return response.json() as Promise<T>;
+  }
+  throw new MusicBrainzRateLimitError(3_000);
 }
 
 function chooseRelease(releases: MusicBrainzRelease[] | undefined, wantedAlbum: string | null) {
@@ -114,23 +148,25 @@ export async function resolveMusicMetadata(input: {
   artistName: string;
   releaseName: string | null;
 }): Promise<MusicMetadataCandidate | null> {
-  if (input.recordingMbid) {
-    const recording = await musicBrainzRequest<MusicBrainzRecording>(
-      `/recording/${encodeURIComponent(input.recordingMbid)}?inc=artists+releases+tags&fmt=json`,
+  try {
+    if (input.recordingMbid) {
+      const recording = await musicBrainzRequest<MusicBrainzRecording>(
+        `/recording/${encodeURIComponent(input.recordingMbid)}?inc=artists+releases+tags&fmt=json`,
+      );
+      return toCandidate(recording, "RECORDING_MBID", 100, input.releaseName);
+    }
+
+    const result = await musicBrainzRequest<{ recordings?: MusicBrainzRecording[] }>(
+      `/recording?query=${searchQuery(input.trackName, input.artistName, input.releaseName)}&limit=5&inc=artists+releases+tags&fmt=json`,
     );
-    return toCandidate(recording, "RECORDING_MBID", 100, input.releaseName);
+    const candidate = result.recordings?.[0];
+    const score = Number(candidate?.score ?? 0);
+    // MusicBrainz scores 0–100. Text matches need a stricter threshold because
+    // imported plays can contain remasters, covers and similarly named tracks.
+    if (!candidate || score < 90) return null;
+    return toCandidate(candidate, "TEXT_SEARCH", score, input.releaseName);
+  } catch (error) {
+    if (error instanceof Error && error.message === "METADATA_NOT_FOUND") return null;
+    throw error;
   }
-
-  const result = await musicBrainzRequest<{ recordings?: MusicBrainzRecording[] }>(
-    `/recording?query=${searchQuery(input.trackName, input.artistName, input.releaseName)}&limit=5&inc=artists+releases+tags&fmt=json`,
-  );
-  const candidate = result.recordings?.[0];
-  const score = Number(candidate?.score ?? 0);
-  // MusicBrainz scores 0–100. Text matches need a stricter threshold because
-  // imported plays can contain remasters, covers and similarly named tracks.
-  if (!candidate || score < 90) return null;
-  return toCandidate(candidate, "TEXT_SEARCH", score, input.releaseName);
 }
-
-/** Keeps calls below MusicBrainz's public one-request-per-second guidance. */
-export const waitForMusicBrainzSlot = () => new Promise<void>((resolve) => setTimeout(resolve, 1_100));
