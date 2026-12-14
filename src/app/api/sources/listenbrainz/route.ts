@@ -10,8 +10,22 @@ function validUsername(username: string | undefined): username is string {
 export async function GET() {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  const sources = await prisma.listenBrainzSource.findMany({ where: { userId: session.user.id }, orderBy: { connectedAt: "desc" } });
-  return NextResponse.json({ ok: true, data: sources });
+  const [sources, pendingMetadata] = await Promise.all([
+    prisma.listenBrainzSource.findMany({ where: { userId: session.user.id }, orderBy: { connectedAt: "desc" } }),
+    prisma.listenBrainzListen.groupBy({
+      by: ["sourceId"],
+      where: { userId: session.user.id, musicMetadataId: null },
+      _count: { _all: true },
+    }),
+  ]);
+  const pendingBySource = new Map(pendingMetadata.map((row) => [row.sourceId, row._count._all]));
+  return NextResponse.json({
+    ok: true,
+    data: sources.map((source) => ({
+      ...source,
+      metadataPendingCount: pendingBySource.get(source.id) ?? 0,
+    })),
+  });
 }
 
 export async function POST(request: NextRequest) {

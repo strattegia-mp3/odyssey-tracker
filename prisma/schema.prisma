@@ -130,6 +130,11 @@ model ListenBrainzSource {
   historyImportedCount   Int     @default(0)
   historyScannedCount    Int     @default(0)
   totalListensEstimate   Int?
+  // The import autopilot is persisted independently from the open browser.
+  // It resumes automatically whenever the user returns to Odyssey.
+  autoImportEnabled      Boolean @default(true)
+  autoImportPausedAt     DateTime?
+  lastAutomaticImportAt  DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   listens ListenBrainzListen[]

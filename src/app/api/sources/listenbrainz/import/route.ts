@@ -10,6 +10,7 @@ import { enrichPendingMusicMetadata } from "@/lib/services/music-metadata";
 export const runtime = "nodejs";
 
 type ImportMode = "recent" | "history";
+type ImportAction = "pause" | "resume";
 
 export async function POST(request: NextRequest) {
   const session = await auth();
@@ -20,6 +21,7 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null) as {
     sourceId?: string;
     mode?: ImportMode;
+    action?: ImportAction;
   } | null;
   if (!body?.sourceId) {
     return NextResponse.json({ ok: false, error: "Escolha uma fonte para importar." }, { status: 400 });
@@ -32,6 +34,20 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "Fonte não encontrada." }, { status: 404 });
   }
 
+  if (body.action === "pause" || body.action === "resume") {
+    const paused = body.action === "pause";
+    const updated = await prisma.listenBrainzSource.update({
+      where: { id: source.id },
+      data: {
+        autoImportEnabled: !paused,
+        autoImportPausedAt: paused ? new Date() : null,
+        ...(paused ? {} : { lastAutomaticImportAt: new Date(), lastError: null }),
+      },
+      select: { autoImportEnabled: true, autoImportPausedAt: true },
+    });
+    return NextResponse.json({ ok: true, data: { action: body.action, ...updated } });
+  }
+
   try {
     if (mode === "recent") {
       const listens = await getRecentListenBrainzListens(source.username);
@@ -41,7 +57,7 @@ export async function POST(request: NextRequest) {
       });
       await prisma.listenBrainzSource.update({
         where: { id: source.id },
-        data: { lastImportedAt: new Date(), lastError: null },
+        data: { lastImportedAt: new Date(), lastAutomaticImportAt: new Date(), lastError: null },
       });
       const enrichment = await enrichPendingMusicMetadata(session.user.id, 3).catch((error) => {
         console.error("[ListenBrainz import enrichment]", error);
@@ -59,6 +75,12 @@ export async function POST(request: NextRequest) {
         return null;
       });
       const metadataPending = enrichment?.remaining ?? 0;
+      if (metadataPending === 0) {
+        await prisma.listenBrainzSource.update({
+          where: { id: source.id },
+          data: { autoImportEnabled: false, autoImportPausedAt: null },
+        });
+      }
       return NextResponse.json({
         ok: true,
         data: {
@@ -89,6 +111,7 @@ export async function POST(request: NextRequest) {
       where: { id: source.id },
       data: {
         lastImportedAt: new Date(),
+        lastAutomaticImportAt: new Date(),
         lastError: null,
         historyImportCursor: hasMoreHistory ? page.oldestTimestamp : null,
         historyImportComplete: !hasMoreHistory,
@@ -110,6 +133,12 @@ export async function POST(request: NextRequest) {
       return null;
     });
     const hasMore = hasMoreHistory || (enrichment?.remaining ?? 0) > 0;
+    if (!hasMore) {
+      await prisma.listenBrainzSource.update({
+        where: { id: source.id },
+        data: { autoImportEnabled: false, autoImportPausedAt: null },
+      });
+    }
     return NextResponse.json({
       ok: true,
       data: {
@@ -128,7 +157,7 @@ export async function POST(request: NextRequest) {
     const message = error instanceof Error ? error.message : "Não foi possível importar escutas.";
     await prisma.listenBrainzSource.update({
       where: { id: source.id },
-      data: { lastError: message },
+      data: { lastError: message, autoImportEnabled: false, autoImportPausedAt: new Date() },
     });
     return NextResponse.json({ ok: false, error: message }, { status: 502 });
   }

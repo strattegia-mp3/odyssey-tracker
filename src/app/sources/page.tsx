@@ -29,6 +29,11 @@ type Source = {
   historyImportedCount: number;
   historyScannedCount: number;
   totalListensEstimate: number | null;
+  autoImportEnabled: boolean;
+  autoImportPausedAt: string | null;
+  lastAutomaticImportAt: string | null;
+  lastError: string | null;
+  metadataPendingCount: number;
 };
 
 type HistoryResult = {
@@ -75,6 +80,7 @@ export default function SourcesPage() {
   const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
   const [pauseRequested, setPauseRequested] = useState(false);
   const stopImportRef = useRef(false);
+  const autoResumeStartedRef = useRef(new Set<string>());
 
   const loadSources = useCallback(async () => {
     const response = await fetch("/api/sources/listenbrainz");
@@ -85,7 +91,8 @@ export default function SourcesPage() {
   }, []);
 
   useEffect(() => {
-    void loadSources();
+    const timer = window.setTimeout(() => void loadSources(), 0);
+    return () => window.clearTimeout(timer);
   }, [loadSources]);
 
   const activeProgress = useMemo(
@@ -119,12 +126,12 @@ export default function SourcesPage() {
     }
   }
 
-  async function importBatch(
+  const importBatch = useCallback(async (
     sourceId: string,
     initialScanned: number,
     initialImported: number,
     estimatedTotal: number | null,
-  ): Promise<BatchProgress> {
+  ): Promise<BatchProgress> => {
     let scannedInBatch = 0;
     let importedInBatch = 0;
     let totalScanned = initialScanned;
@@ -203,14 +210,15 @@ export default function SourcesPage() {
     }
 
     return publishProgress();
-  }
+  }, []);
 
-  async function startAutomaticImport(
+  const startAutomaticImport = useCallback(async (
     sourceId: string,
     initialScanned: number,
     initialImported: number,
     estimatedTotal: number | null,
-  ) {
+  ) => {
+    autoResumeStartedRef.current.add(sourceId);
     setImportingSourceId(sourceId);
     setPauseRequested(false);
     stopImportRef.current = false;
@@ -240,12 +248,56 @@ export default function SourcesPage() {
       setPauseRequested(false);
       await loadSources();
     }
-  }
+  }, [importBatch, loadSources]);
 
-  function requestImportPause() {
+  async function requestImportPause(sourceId: string) {
     stopImportRef.current = true;
     setPauseRequested(true);
+    try {
+      await fetch("/api/sources/listenbrainz/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceId, action: "pause" }),
+      });
+    } finally {
+      await loadSources();
+    }
   }
+
+  async function resumeAutopilot(source: Source) {
+    setError(null);
+    const response = await fetch("/api/sources/listenbrainz/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sourceId: source.id, action: "resume" }),
+    });
+    if (!response.ok) throw new Error("Não foi possível retomar a importação automática.");
+    await startAutomaticImport(
+      source.id,
+      source.historyScannedCount,
+      source.historyImportedCount,
+      source.totalListensEstimate,
+    );
+  }
+
+  useEffect(() => {
+    if (importingSourceId) return;
+    const resumable = sources.find((source) =>
+      (!source.historyImportComplete || source.metadataPendingCount > 0) && source.autoImportEnabled && !autoResumeStartedRef.current.has(source.id),
+    );
+    if (!resumable) return;
+
+    autoResumeStartedRef.current.add(resumable.id);
+    const timer = window.setTimeout(() => {
+      void startAutomaticImport(
+        resumable.id,
+        resumable.historyScannedCount,
+        resumable.historyImportedCount,
+        resumable.totalListensEstimate,
+      );
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [importingSourceId, sources, startAutomaticImport]);
 
   async function connectSource() {
     if (!preview) return;
@@ -383,7 +435,7 @@ export default function SourcesPage() {
               <div>
                 <h2 className="font-display text-2xl font-bold">Seu histórico</h2>
                 <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                  A importação continua automaticamente em blocos fixos de 5.000 escutas. Os dados já importados nunca são repetidos.
+                  O piloto automático processa blocos de 5.000 escutas. O ponto exato fica salvo e é retomado ao voltar ao Odyssey.
                 </p>
               </div>
               <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-tertiary)]">
@@ -398,12 +450,13 @@ export default function SourcesPage() {
                 const total = progress?.estimatedTotal ?? source.totalListensEstimate;
                 const scanned = progress?.totalScanned ?? source.historyScannedCount;
                 const imported = progress?.totalImported ?? source.historyImportedCount;
-                const complete = progress?.completed ?? source.historyImportComplete;
+                const complete = progress?.completed ?? (source.historyImportComplete && source.metadataPendingCount === 0);
                 const percent = total && total > 0 ? Math.min(100, Math.round((scanned / total) * 100)) : null;
                 const remaining = total && total > scanned ? total - scanned : 0;
                 const remainingBatches = remaining > 0 ? Math.ceil(remaining / LISTENS_PER_BATCH) : 0;
                 const batchPercent = progress ? Math.min(100, Math.round((progress.scannedInBatch / LISTENS_PER_BATCH) * 100)) : 0;
                 const cataloguingOnly = Boolean(importing && progress && progress.scannedInBatch === 0 && progress.metadataRemaining !== null);
+                const autopilotPaused = !source.autoImportEnabled && !complete;
 
                 return (
                   <article key={source.id} className="glass-card overflow-hidden">
@@ -412,8 +465,8 @@ export default function SourcesPage() {
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="font-body text-lg font-semibold text-[var(--text-primary)]">@{source.username}</p>
-                            <span className={`rounded-full px-2 py-1 text-[0.65rem] font-medium uppercase tracking-wider ${complete ? "bg-emerald-500/10 text-emerald-300" : "bg-violet-500/10 text-violet-300"}`}>
-                              {complete ? "Histórico completo" : "Importação em andamento"}
+                            <span className={`rounded-full px-2 py-1 text-[0.65rem] font-medium uppercase tracking-wider ${complete ? "bg-emerald-500/10 text-emerald-300" : autopilotPaused ? "bg-amber-500/10 text-amber-200" : "bg-violet-500/10 text-violet-300"}`}>
+                              {complete ? "Histórico completo" : autopilotPaused ? "Pausado" : "Piloto automático"}
                             </span>
                             {importing && <span className="flex items-center gap-1.5 text-[0.68rem] font-medium text-cyan-200"><span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cyan-300/60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-cyan-300" /></span>Ao vivo</span>}
                           </div>
@@ -470,7 +523,7 @@ export default function SourcesPage() {
                                       ? `O MusicBrainz limita consultas públicas para manter o serviço gratuito. O Odyssey aguarda cerca de ${Math.ceil((activeProgress.metadataRetryAfterMs ?? 3_000) / 1_000)} segundos e continua sozinho.`
                                     : `O Odyssey importa as escutas e confirma metadados em seguida. ${activeProgress.enrichedInBatch} faixas verificadas neste bloco${activeProgress.metadataRemaining !== null ? ` · ${formatNumber(activeProgress.metadataRemaining)} aguardam` : ""}.`}
                                 </p>
-                                <button type="button" onClick={requestImportPause} disabled={pauseRequested} className="mt-4 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] px-4 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-60">
+                                <button type="button" onClick={() => void requestImportPause(source.id)} disabled={pauseRequested} className="mt-4 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] px-4 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-60">
                                   {pauseRequested ? <Loader2 className="animate-spin" size={15} /> : null}
                                   {pauseRequested ? "Pausando com segurança…" : "Pausar após esta etapa"}
                                 </button>
@@ -478,22 +531,25 @@ export default function SourcesPage() {
                             ) : (
                               <>
                                 <p className="mt-5 text-sm leading-relaxed text-[var(--text-secondary)]">
-                                  {remainingBatches > 0
-                                    ? `Faltam cerca de ${remainingBatches} blocos. Comece uma vez e deixe o Odyssey trabalhar automaticamente.`
-                                    : "O fim do histórico será identificado automaticamente."}
+                                  {autopilotPaused
+                                    ? "O piloto foi pausado com segurança. Nenhuma escuta será repetida ao retomar."
+                                    : remainingBatches > 0
+                                      ? `Faltam cerca de ${remainingBatches} blocos. Ao voltar a esta página, o Odyssey retoma do ponto salvo.`
+                                      : "O fim do histórico será identificado automaticamente."}
                                 </p>
                                 <button
                                   type="button"
-                                  onClick={() => void startAutomaticImport(source.id, scanned, imported, total)}
+                                  onClick={() => void resumeAutopilot(source)}
                                   disabled={importingSourceId !== null}
                                   className="mt-4 inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
                                 >
-                                  <ChevronRight size={16} /> Iniciar importação automática
+                                  <ChevronRight size={16} /> {autopilotPaused ? "Retomar piloto automático" : "Continuar importação agora"}
                                 </button>
                                 <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-[var(--text-tertiary)]">
                                   <Clock3 className="mt-0.5 shrink-0" size={13} />
-                                  Mantenha esta página aberta. Se sair, o ponto salvo permitirá continuar depois.
+                                  Você pode sair. O progresso fica salvo e o piloto retoma automaticamente quando você voltar ao Odyssey.
                                 </p>
+                                {source.lastError && <p className="mt-3 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs leading-relaxed text-amber-100">Última pausa: {source.lastError}</p>}
                               </>
                             )}
                           </div>

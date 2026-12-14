@@ -872,6 +872,7 @@ async function buildListenBrainzDashboardData(userId: string): Promise<Dashboard
   const mostActiveDay = [...days.entries()].sort(([, a], [, b]) => b.listenCount - a.listenCount)[0];
   const mostActiveHour = [...hours.entries()].sort(([, a], [, b]) => b - a)[0];
   const topAlbum = [...albumStats.values()].sort((a, b) => b.listens - a.listens)[0];
+  const metadataPendingTracks = new Set(events.filter((event) => !event.musicMetadataId).map((event) => `${event.recordingMbid ?? ""}\u0000${event.artistName}\u0000${event.trackName}\u0000${event.releaseName ?? ""}`)).size;
   const insights = {
     uniqueTracks: tracks.size,
     uniqueArtists: artists.size,
@@ -892,13 +893,13 @@ async function buildListenBrainzDashboardData(userId: string): Promise<Dashboard
     mbidCoverageRate: events.length ? events.filter((event) => Boolean(event.recordingMbid)).length / events.length : 0,
     metadataResolvedRate: events.length ? events.filter((event) => event.musicMetadata?.status === "RESOLVED").length / events.length : 0,
     metadataResolvedTracks: new Set(events.filter((event) => event.musicMetadata?.status === "RESOLVED").map((event) => event.musicMetadataId)).size,
-    metadataPendingTracks: new Set(events.filter((event) => !event.musicMetadataId).map((event) => `${event.recordingMbid ?? ""}\u0000${event.artistName}\u0000${event.trackName}\u0000${event.releaseName ?? ""}`)).size,
+    metadataPendingTracks,
     processedListens: importState._sum.historyScannedCount ?? 0,
     totalListenEstimate: importState._sum.totalListensEstimate ?? null,
     listenBrainzProcessedRate: importState._sum.totalListensEstimate
       ? Math.min(1, (importState._sum.historyScannedCount ?? 0) / importState._sum.totalListensEstimate)
       : null,
-    historyImportComplete: sources.length > 0 && sources.every((source) => source.historyImportComplete),
+    historyImportComplete: sources.length > 0 && sources.every((source) => source.historyImportComplete) && metadataPendingTracks === 0,
   };
   return { stats: { totalEpicListeningTimeMs: totalEpicMs, totalEpicTracksPlayed: totalEpicPlays, longestEpicSessionMs: Math.max(0, ...timeline.map((day) => day.epicMinutes * 60_000)), favoriteEpicArtist: topArtists[0]?.name ?? null, averageEpicTrackLengthMs: knownDurationEvents.length ? knownDurationEvents.reduce((sum, event) => sum + durationOf(event), 0) / knownDurationEvents.length : 0, epicCompletionRate: 0, lastSyncedAt: importState._max.lastImportedAt?.toISOString() ?? null, totalListens: events.length, knownDurationPlays: knownDurationEvents.length }, insights, topEpicTracks, topArtists, recentEpicTracks: topEpicTracks.slice(0, 5), timeline, currentlyPlaying: null, dataSource: "listenbrainz" };
 }
