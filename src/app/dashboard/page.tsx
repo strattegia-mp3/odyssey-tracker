@@ -8,7 +8,7 @@
 // • Sync button triggers /api/sync
 // =============================================================================
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
@@ -33,6 +33,7 @@ import {
   Album,
   CalendarDays,
   Sparkles,
+  Loader2,
 } from "lucide-react";
 
 import { Header } from "@/components/ThemeLanguageToggle";
@@ -279,6 +280,66 @@ function ListenBrainzProgressCard({ insights }: { insights: LibraryInsights }) {
   );
 }
 
+function MusicMetadataProgressCard({ insights, onUpdated }: { insights: LibraryInsights; onUpdated: () => Promise<unknown> }) {
+  const [running, setRunning] = useState(false);
+  const [stopRequested, setStopRequested] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const stopRef = useRef(false);
+  const enrichedPercent = Math.round(insights.metadataResolvedRate * 100);
+
+  const enrichAutomatically = useCallback(async () => {
+    if (running) return;
+    setRunning(true);
+    setStopRequested(false);
+    stopRef.current = false;
+    setMessage("Preparando os metadados mais relevantes…");
+    let remaining = insights.metadataPendingTracks;
+    try {
+      while (remaining > 0 && !stopRef.current) {
+        const response = await fetch("/api/sources/listenbrainz/enrich", { method: "POST" });
+        const json = (await response.json()) as { ok: boolean; error?: string; data?: { attempted: number; resolved: number; remaining: number } };
+        if (!json.ok || !json.data) throw new Error(json.error ?? "Não foi possível consultar o MusicBrainz.");
+        remaining = json.data.remaining;
+        setMessage(json.data.attempted === 0 ? "Não há novas faixas aguardando enriquecimento." : `${json.data.resolved} faixas confirmadas neste lote. ${remaining.toLocaleString("pt-BR")} ainda aguardam.`);
+        await onUpdated();
+        if (json.data.attempted === 0 || remaining === 0) break;
+        await new Promise((resolve) => window.setTimeout(resolve, 350));
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "O enriquecimento foi pausado. Você pode continuar depois.");
+    } finally {
+      setRunning(false);
+      setStopRequested(false);
+      stopRef.current = false;
+    }
+  }, [insights.metadataPendingTracks, onUpdated, running]);
+
+  return (
+    <section className="glass-card overflow-hidden border-[var(--border-subtle)]">
+      <div className="flex flex-col gap-5 p-5 sm:p-6 md:flex-row md:items-center md:justify-between">
+        <div className="flex min-w-0 items-center gap-4">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-cyan-400/20 bg-cyan-400/5 text-cyan-300"><Database size={21} /></div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2"><p className="font-display text-lg font-bold">Metadados da sua coleção</p><span className="rounded-full bg-cyan-400/10 px-2 py-1 text-[0.6rem] font-semibold uppercase tracking-wide text-cyan-200">MusicBrainz</span></div>
+            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">{insights.metadataResolvedTracks.toLocaleString("pt-BR")} faixas únicas verificadas com duração, lançamento, créditos e capa quando disponíveis. Os dados são públicos e armazenados uma única vez.</p>
+          </div>
+        </div>
+        <div className="w-full md:max-w-sm">
+          <div className="flex justify-between text-xs text-[var(--text-secondary)]"><span>Cobertura enriquecida</span><span>{enrichedPercent}%</span></div>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-elevated)]"><div className="h-full rounded-full bg-gradient-to-r from-cyan-500 via-sky-400 to-violet-400 transition-[width] duration-700" style={{ width: `${enrichedPercent}%` }} /></div>
+          <p aria-live="polite" className="mt-3 text-xs leading-relaxed text-[var(--text-secondary)]">{message ?? (insights.metadataPendingTracks > 0 ? `${insights.metadataPendingTracks.toLocaleString("pt-BR")} faixas únicas aguardam análise segura.` : "Todas as faixas importadas já foram analisadas.")}</p>
+          {running ? (
+            <button type="button" onClick={() => { stopRef.current = true; setStopRequested(true); }} className="mt-3 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] text-sm font-semibold transition hover:bg-white/5"><Loader2 size={15} className="animate-spin" /> {stopRequested ? "Pausando após este lote…" : "Pausar com segurança"}</button>
+          ) : insights.metadataPendingTracks > 0 ? (
+            <button type="button" onClick={() => void enrichAutomatically()} className="mt-3 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-cyan-500/15 px-4 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-500/25"><Sparkles size={15} /> Enriquecer automaticamente</button>
+          ) : null}
+        </div>
+      </div>
+      <div className="border-t border-[var(--border-subtle)] bg-cyan-400/5 px-5 py-3 text-xs text-[var(--text-secondary)] sm:px-6">Prioridade para faixas mais ouvidas. O Odyssey respeita o limite público do MusicBrainz e pode ser pausado e retomado sem perder resultados.</div>
+    </section>
+  );
+}
+
 function MetricMini({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
   return (
     <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
@@ -340,6 +401,11 @@ function TrackRow({
           <p className="text-xs text-[var(--text-secondary)] truncate">
             {track.artist}
           </p>
+          {(track.releaseDate || track.metadataSource) && (
+            <p className="mt-0.5 truncate text-[0.62rem] text-[var(--text-tertiary)]">
+              {[track.releaseDate?.slice(0, 4), track.metadataSource === "recording_mbid" ? "MusicBrainz confirmado" : track.metadataSource === "text_search" ? "MusicBrainz verificado" : null].filter(Boolean).join(" · ")}
+            </p>
+          )}
         </div>
       </div>
       <p className="hidden sm:block text-xs text-[var(--text-tertiary)] truncate">
@@ -1129,6 +1195,7 @@ export default function DashboardPage() {
             <div className="mt-10 mb-12 space-y-6">
               <EpicityPanel insights={insights} />
               <ListenBrainzProgressCard insights={insights} />
+              <MusicMetadataProgressCard insights={insights} onUpdated={mutate} />
               <LibrarySnapshot insights={insights} />
             </div>
           )}

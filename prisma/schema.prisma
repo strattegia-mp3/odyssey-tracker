@@ -149,15 +149,60 @@ model ListenBrainzListen {
   artistName    String
   releaseName   String?
   recordingMbid String?
+  musicMetadataId String?
   durationMs    Int?
   createdAt     DateTime @default(now())
 
   user   User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   source ListenBrainzSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  musicMetadata MusicMetadata? @relation(fields: [musicMetadataId], references: [id], onDelete: SetNull)
 
   @@unique([sourceId, dedupeKey])
   @@index([userId, listenedAt])
   @@index([sourceId, listenedAt])
+  @@index([musicMetadataId])
+}
+
+// Canonical, reusable metadata resolved from public MusicBrainz and the
+// Cover Art Archive.  A row is shared by every matching listen, so a large
+// history never results in one external request per play.
+model MusicMetadata {
+  id              String   @id @default(cuid())
+  lookupKey       String   @unique
+  recordingMbid   String?  @unique
+  releaseMbid     String?
+  releaseGroupMbid String?
+  artistMbids     String[]
+  title           String
+  artistName      String
+  albumName       String?
+  releaseDate     String?
+  durationMs      Int?
+  tags            String[]
+  coverArtUrl     String?
+  source          MusicMetadataSource
+  confidence      Int      @default(0)
+  status          MusicMetadataStatus @default(PENDING)
+  lastError       String?  @db.Text
+  resolvedAt      DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  listens ListenBrainzListen[]
+
+  @@index([status, updatedAt])
+}
+
+enum MusicMetadataSource {
+  RECORDING_MBID
+  TEXT_SEARCH
+}
+
+enum MusicMetadataStatus {
+  PENDING
+  RESOLVED
+  NO_MATCH
+  ERROR
 }
 
 enum SyncStatus {

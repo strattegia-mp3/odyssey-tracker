@@ -796,6 +796,7 @@ async function buildListenBrainzDashboardData(userId: string): Promise<Dashboard
     prisma.listenBrainzListen.findMany({
       where: { userId },
       orderBy: { listenedAt: "desc" },
+      include: { musicMetadata: true },
     }),
     prisma.listenBrainzSource.aggregate({
       where: { userId },
@@ -807,31 +808,35 @@ async function buildListenBrainzDashboardData(userId: string): Promise<Dashboard
       select: { historyImportComplete: true },
     }),
   ]);
-  const tracks = new Map<string, { title: string; artist: string; album: string; durationMs: number; plays: number; totalMs: number; lastPlayedAt: Date }>();
+  const tracks = new Map<string, { title: string; artist: string; album: string; albumArt: string | null; durationMs: number; plays: number; totalMs: number; lastPlayedAt: Date; metadataSource: "RECORDING_MBID" | "TEXT_SEARCH" | null; metadataConfidence: number | null; releaseDate: string | null; tags: string[] }>();
   const artists = new Map<string, { plays: number; totalMs: number }>();
   const days = new Map<string, { epicMinutes: number; epicPlays: number; listenCount: number }>();
   const albums = new Set<string>();
   const albumStats = new Map<string, { name: string; artist: string; listens: number }>();
   const hours = new Map<number, number>();
   for (const event of events) {
-    const durationMs = event.durationMs ?? 0;
-    const trackKey = `${event.artistName}\u0000${event.trackName}`;
-    const track = tracks.get(trackKey) ?? { title: event.trackName, artist: event.artistName, album: event.releaseName ?? "Single / unknown release", durationMs, plays: 0, totalMs: 0, lastPlayedAt: event.listenedAt };
+    const metadata = event.musicMetadata?.status === "RESOLVED" ? event.musicMetadata : null;
+    const durationMs = event.durationMs ?? metadata?.durationMs ?? 0;
+    const title = metadata?.title ?? event.trackName;
+    const artistName = metadata?.artistName ?? event.artistName;
+    const albumName = metadata?.albumName ?? event.releaseName ?? "Single / unknown release";
+    const trackKey = metadata?.recordingMbid ?? `${artistName}\u0000${title}`;
+    const track = tracks.get(trackKey) ?? { title, artist: artistName, album: albumName, albumArt: metadata?.coverArtUrl ?? null, durationMs, plays: 0, totalMs: 0, lastPlayedAt: event.listenedAt, metadataSource: metadata?.source ?? null, metadataConfidence: metadata?.confidence ?? null, releaseDate: metadata?.releaseDate ?? null, tags: metadata?.tags ?? [] };
     track.durationMs = Math.max(track.durationMs, durationMs);
     track.plays += 1; track.totalMs += durationMs;
     if (event.listenedAt > track.lastPlayedAt) track.lastPlayedAt = event.listenedAt;
     tracks.set(trackKey, track);
-    if (event.releaseName?.trim()) albums.add(event.releaseName.trim());
-    if (event.releaseName?.trim()) {
-      const albumKey = `${event.artistName}\u0000${event.releaseName.trim()}`;
-      const album = albumStats.get(albumKey) ?? { name: event.releaseName.trim(), artist: event.artistName, listens: 0 };
+    if (albumName.trim()) albums.add(albumName.trim());
+    if (albumName.trim()) {
+      const albumKey = `${artistName}\u0000${albumName.trim()}`;
+      const album = albumStats.get(albumKey) ?? { name: albumName.trim(), artist: artistName, listens: 0 };
       album.listens += 1;
       albumStats.set(albumKey, album);
     }
     const hour = event.listenedAt.getUTCHours();
     hours.set(hour, (hours.get(hour) ?? 0) + 1);
-    const artist = artists.get(event.artistName) ?? { plays: 0, totalMs: 0 };
-    artist.plays += 1; artist.totalMs += durationMs; artists.set(event.artistName, artist);
+    const artist = artists.get(artistName) ?? { plays: 0, totalMs: 0 };
+    artist.plays += 1; artist.totalMs += durationMs; artists.set(artistName, artist);
     const date = event.listenedAt.toISOString().slice(0, 10);
     const day = days.get(date) ?? { epicMinutes: 0, epicPlays: 0, listenCount: 0 };
     if (durationMs >= EPIC_TRACK_THRESHOLD_MS) {
@@ -841,12 +846,13 @@ async function buildListenBrainzDashboardData(userId: string): Promise<Dashboard
     day.listenCount += 1;
     days.set(date, day);
   }
-  const epicEvents = events.filter((event) => (event.durationMs ?? 0) >= EPIC_TRACK_THRESHOLD_MS);
-  const totalEpicMs = epicEvents.reduce((sum, event) => sum + (event.durationMs ?? 0), 0);
+  const durationOf = (event: (typeof events)[number]) => event.durationMs ?? event.musicMetadata?.durationMs ?? 0;
+  const epicEvents = events.filter((event) => durationOf(event) >= EPIC_TRACK_THRESHOLD_MS);
+  const totalEpicMs = epicEvents.reduce((sum, event) => sum + durationOf(event), 0);
   const totalEpicPlays = epicEvents.length;
-  const knownDurationEvents = events.filter((event) => (event.durationMs ?? 0) > 0);
+  const knownDurationEvents = events.filter((event) => durationOf(event) > 0);
   const rankedTracks = [...tracks.values()].sort((a, b) => b.plays - a.plays);
-  const topEpicTracks: Track[] = rankedTracks.slice(0, 50).map((track, index) => ({ id: `listenbrainz-track-${index}`, title: track.title, artist: track.artist, album: track.album, albumArt: null, durationMs: track.durationMs, durationFormatted: track.durationMs > 0 ? formatDuration(track.durationMs) : "—", isEpic: track.durationMs >= EPIC_TRACK_THRESHOLD_MS, playCount: track.plays, completedPlays: 0, totalTimeListenedMs: track.totalMs, lastPlayedAt: track.lastPlayedAt.toISOString() }));
+  const topEpicTracks: Track[] = rankedTracks.slice(0, 50).map((track, index) => ({ id: `listenbrainz-track-${index}`, title: track.title, artist: track.artist, album: track.album, albumArt: track.albumArt, durationMs: track.durationMs, durationFormatted: track.durationMs > 0 ? formatDuration(track.durationMs) : "—", isEpic: track.durationMs >= EPIC_TRACK_THRESHOLD_MS, playCount: track.plays, completedPlays: 0, totalTimeListenedMs: track.totalMs, lastPlayedAt: track.lastPlayedAt.toISOString(), metadataSource: track.metadataSource === "RECORDING_MBID" ? "recording_mbid" : track.metadataSource === "TEXT_SEARCH" ? "text_search" : null, metadataConfidence: track.metadataConfidence, releaseDate: track.releaseDate, tags: track.tags }));
   const topArtists: Artist[] = [...artists.entries()].sort(([, a], [, b]) => b.plays - a.plays).slice(0, 6).map(([name, artist], index) => ({ id: `listenbrainz-artist-${index}`, name, imageUrl: null, genres: [], totalPlayCount: artist.plays, totalEpicPlayCount: artist.plays, totalListeningTimeMs: artist.totalMs, epicListeningTimeMs: artist.totalMs, rank: index + 1 }));
   const timeline = [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, day]) => ({ date, epicMinutes: Math.round(day.epicMinutes), totalMinutes: Math.round(day.epicMinutes), epicPlays: day.epicPlays, listenCount: day.listenCount }));
   const longestEpic = [...tracks.values()]
@@ -884,6 +890,9 @@ async function buildListenBrainzDashboardData(userId: string): Promise<Dashboard
     mostActiveHour: mostActiveHour ? { hour: mostActiveHour[0], listens: mostActiveHour[1] } : null,
     topAlbum: topAlbum ?? null,
     mbidCoverageRate: events.length ? events.filter((event) => Boolean(event.recordingMbid)).length / events.length : 0,
+    metadataResolvedRate: events.length ? events.filter((event) => event.musicMetadata?.status === "RESOLVED").length / events.length : 0,
+    metadataResolvedTracks: new Set(events.filter((event) => event.musicMetadata?.status === "RESOLVED").map((event) => event.musicMetadataId)).size,
+    metadataPendingTracks: new Set(events.filter((event) => !event.musicMetadataId).map((event) => `${event.recordingMbid ?? ""}\u0000${event.artistName}\u0000${event.trackName}\u0000${event.releaseName ?? ""}`)).size,
     processedListens: importState._sum.historyScannedCount ?? 0,
     totalListenEstimate: importState._sum.totalListensEstimate ?? null,
     listenBrainzProcessedRate: importState._sum.totalListensEstimate
@@ -891,5 +900,5 @@ async function buildListenBrainzDashboardData(userId: string): Promise<Dashboard
       : null,
     historyImportComplete: sources.length > 0 && sources.every((source) => source.historyImportComplete),
   };
-  return { stats: { totalEpicListeningTimeMs: totalEpicMs, totalEpicTracksPlayed: totalEpicPlays, longestEpicSessionMs: Math.max(0, ...timeline.map((day) => day.epicMinutes * 60_000)), favoriteEpicArtist: topArtists[0]?.name ?? null, averageEpicTrackLengthMs: knownDurationEvents.length ? knownDurationEvents.reduce((sum, event) => sum + (event.durationMs ?? 0), 0) / knownDurationEvents.length : 0, epicCompletionRate: 0, lastSyncedAt: importState._max.lastImportedAt?.toISOString() ?? null, totalListens: events.length, knownDurationPlays: knownDurationEvents.length }, insights, topEpicTracks, topArtists, recentEpicTracks: topEpicTracks.slice(0, 5), timeline, currentlyPlaying: null, dataSource: "listenbrainz" };
+  return { stats: { totalEpicListeningTimeMs: totalEpicMs, totalEpicTracksPlayed: totalEpicPlays, longestEpicSessionMs: Math.max(0, ...timeline.map((day) => day.epicMinutes * 60_000)), favoriteEpicArtist: topArtists[0]?.name ?? null, averageEpicTrackLengthMs: knownDurationEvents.length ? knownDurationEvents.reduce((sum, event) => sum + durationOf(event), 0) / knownDurationEvents.length : 0, epicCompletionRate: 0, lastSyncedAt: importState._max.lastImportedAt?.toISOString() ?? null, totalListens: events.length, knownDurationPlays: knownDurationEvents.length }, insights, topEpicTracks, topArtists, recentEpicTracks: topEpicTracks.slice(0, 5), timeline, currentlyPlaying: null, dataSource: "listenbrainz" };
 }

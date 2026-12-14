@@ -336,6 +336,10 @@ export interface Track {
   previewUrl?: string | null;
   progressMs?: number;
   progressPercent?: number;
+  metadataSource?: "recording_mbid" | "text_search" | null;
+  metadataConfidence?: number | null;
+  releaseDate?: string | null;
+  tags?: string[];
 }
 
 /** Artist with aggregated stats. */
@@ -396,6 +400,9 @@ export interface LibraryInsights {
   mostActiveHour: { hour: number; listens: number } | null;
   topAlbum: { name: string; artist: string; listens: number } | null;
   mbidCoverageRate: number;
+  metadataResolvedRate: number;
+  metadataResolvedTracks: number;
+  metadataPendingTracks: number;
   processedListens: number;
   totalListenEstimate: number | null;
   listenBrainzProcessedRate: number | null;
