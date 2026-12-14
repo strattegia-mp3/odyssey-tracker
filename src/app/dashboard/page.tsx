@@ -8,7 +8,7 @@
 // • Sync button triggers /api/sync
 // =============================================================================
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
@@ -27,6 +27,11 @@ import {
   Flame,
   Star,
   Database,
+  Search,
+  LibraryBig,
+  Album,
+  CalendarDays,
+  Sparkles,
 } from "lucide-react";
 
 import { Header } from "@/components/ThemeLanguageToggle";
@@ -39,6 +44,7 @@ import type {
   Artist,
   TimelineDataPoint,
   TimelineFilter,
+  LibraryInsights,
 } from "@/types";
 
 // ---------------------------------------------------------------------------
@@ -154,6 +160,68 @@ function StatCardSkeleton() {
       <div className="skeleton w-9 h-9 rounded-xl" />
       <div className="skeleton h-3 w-24 rounded" />
       <div className="skeleton h-8 w-16 rounded" />
+    </div>
+  );
+}
+
+function EpicityPanel({ insights }: { insights: LibraryInsights }) {
+  const durationCoverage = Math.round(insights.knownDurationRate * 100);
+  const epicRate = Math.round(insights.epicShareOfKnownDuration * 100);
+
+  return (
+    <motion.section
+      variants={fadeUp}
+      initial="hidden"
+      animate="visible"
+      className="glass-card overflow-hidden border-[var(--border-accent)]"
+    >
+      <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-[1.15fr_1fr] lg:items-center">
+        <div>
+          <div className="flex items-center gap-2 text-[var(--text-accent)]">
+            <Sparkles size={17} />
+            <p className="text-xs font-semibold uppercase tracking-[0.16em]">Perfil épico</p>
+          </div>
+          <h2 className="mt-3 font-display text-2xl font-bold text-[var(--text-primary)]">
+            {insights.epicUniqueTracks > 0
+              ? `${insights.epicUniqueTracks.toLocaleString("pt-BR")} faixas atravessam a marca de 8 minutos.`
+              : "Sua biblioteca está sendo mapeada para encontrar faixas épicas."}
+          </h2>
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
+            {insights.knownDurationRate > 0
+              ? `${insights.epicListenCount.toLocaleString("pt-BR")} escutas épicas representam ${epicRate}% das escutas com duração conhecida.`
+              : "O ListenBrainz ainda não forneceu duração para suas escutas importadas. A classificação aparecerá assim que esses dados existirem."}
+          </p>
+          {insights.longestEpic && (
+            <div className="mt-4 inline-flex max-w-full items-center gap-2 rounded-xl border border-amber-400/20 bg-amber-400/5 px-3 py-2 text-sm">
+              <Trophy size={15} className="shrink-0 text-amber-400" />
+              <span className="min-w-0 truncate text-[var(--text-secondary)]">Mais longa: <strong className="text-[var(--text-primary)]">{insights.longestEpic.title}</strong> · {insights.longestEpic.durationFormatted}</span>
+            </div>
+          )}
+          {insights.firstListenAt && insights.latestListenAt && (
+            <p className="mt-3 text-xs text-[var(--text-tertiary)]">
+              Período importado: {new Intl.DateTimeFormat("pt-BR", { month: "short", year: "numeric" }).format(new Date(insights.firstListenAt))} até {new Intl.DateTimeFormat("pt-BR", { month: "short", year: "numeric" }).format(new Date(insights.latestListenAt))}.
+            </p>
+          )}
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-2">
+          <MetricMini icon={<LibraryBig size={15} />} label="Faixas únicas" value={insights.uniqueTracks.toLocaleString("pt-BR")} />
+          <MetricMini icon={<Album size={15} />} label="Álbuns" value={insights.uniqueAlbums.toLocaleString("pt-BR")} />
+          <MetricMini icon={<CalendarDays size={15} />} label="Dias ativos" value={insights.activeDays.toLocaleString("pt-BR")} />
+          <MetricMini icon={<CheckCircle2 size={15} />} label="Cobertura de duração" value={`${durationCoverage}%`} />
+        </div>
+      </div>
+      <div className="border-t border-[var(--border-subtle)] bg-violet-500/5 px-5 py-3 text-xs text-[var(--text-secondary)] sm:px-6">
+        Uma faixa é considerada épica a partir de 8 minutos. Métricas épicas usam somente registros que receberam duração na fonte.
+      </div>
+    </motion.section>
+  );
+}
+
+function MetricMini({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
+      <div className="flex items-center gap-1.5 text-[var(--text-accent)]">{icon}<span className="text-[0.63rem] font-medium uppercase tracking-wide text-[var(--text-tertiary)]">{label}</span></div>
+      <p className="mt-2 font-stat text-xl font-bold text-[var(--text-primary)]">{value}</p>
     </div>
   );
 }
@@ -673,6 +741,10 @@ export default function DashboardPage() {
   const router = useRouter();
   const { dict } = useLanguage();
   const [timelineFilter, setTimelineFilter] = useState<TimelineFilter>("week");
+  const [trackQuery, setTrackQuery] = useState("");
+  const [trackFilter, setTrackFilter] = useState<"all" | "epic" | "duration">("all");
+  const [trackSort, setTrackSort] = useState<"plays" | "recent" | "duration">("plays");
+  const [showAllTracks, setShowAllTracks] = useState(false);
 
   // Redirect if not authenticated
   useEffect(() => {
@@ -681,6 +753,19 @@ export default function DashboardPage() {
 
   // Data hooks
   const { data: dashboard, isLoading, mutate } = useDashboard();
+  const filteredTracks = useMemo(() => {
+    const query = trackQuery.trim().toLocaleLowerCase("pt-BR");
+    const tracks = (dashboard?.topEpicTracks ?? []).filter((track) => {
+      const matchesQuery = !query || `${track.title} ${track.artist} ${track.album}`.toLocaleLowerCase("pt-BR").includes(query);
+      const matchesFilter = trackFilter === "all" || (trackFilter === "epic" ? track.isEpic : track.durationMs > 0);
+      return matchesQuery && matchesFilter;
+    });
+    return tracks.sort((a, b) => {
+      if (trackSort === "recent") return new Date(b.lastPlayedAt ?? 0).getTime() - new Date(a.lastPlayedAt ?? 0).getTime();
+      if (trackSort === "duration") return b.durationMs - a.durationMs;
+      return b.playCount - a.playCount;
+    });
+  }, [dashboard?.topEpicTracks, trackFilter, trackQuery, trackSort]);
   const hasSpotify = Boolean(session?.user?.spotifyId);
   const { data: nowPlaying } = useNowPlaying(
     hasSpotify && dashboard?.dataSource !== "listenbrainz",
@@ -752,6 +837,7 @@ export default function DashboardPage() {
   const tracks = dashboard?.topEpicTracks ?? [];
   const artists = dashboard?.topArtists ?? [];
   const timeline = dashboard?.timeline ?? [];
+  const insights = dashboard?.insights;
   const displayName = session?.user?.name?.split(" ")[0] ?? "Traveller";
   const isListenBrainzSource = dashboard?.dataSource === "listenbrainz";
   const isListenBrainzMode = isListenBrainzSource || !hasSpotify;
@@ -974,6 +1060,8 @@ export default function DashboardPage() {
             )}
           </motion.div>
 
+          {isListenBrainzSource && insights && <EpicityPanel insights={insights} />}
+
           {/* Stats grid */}
           <motion.div
             variants={stagger}
@@ -999,17 +1087,38 @@ export default function DashboardPage() {
                 <div className="flex items-center gap-2.5">
                   <Disc3 size={18} className="text-[var(--text-accent)]" />
                   <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)] tracking-wide">
-                    {isListenBrainzSource ? "Faixas mais ouvidas" : dict.tracks.sectionTitle}
+                    {isListenBrainzSource ? "Explorar faixas importadas" : dict.tracks.sectionTitle}
                   </h2>
                 </div>
                 <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
-                  {isListenBrainzSource ? "Músicas encontradas no histórico já importado." : dict.tracks.sectionSubtitle}
+                  {isListenBrainzSource ? "Busca e filtros na seleção mais relevante da sua biblioteca." : dict.tracks.sectionSubtitle}
                 </p>
               </div>
               <span className="text-xs text-[var(--text-tertiary)] hidden sm:block">
-                Top 10
+                {isListenBrainzSource ? `${tracks.length} faixas analisadas` : "Top 10"}
               </span>
             </div>
+            {isListenBrainzSource && (
+              <div className="mb-5 grid gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 sm:grid-cols-[1fr_auto_auto]">
+                <label className="relative block">
+                  <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]" />
+                  <input value={trackQuery} onChange={(event) => { setTrackQuery(event.target.value); setShowAllTracks(false); }} placeholder="Buscar faixa, artista ou álbum" className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] pl-9 pr-3 text-sm outline-none transition focus:border-[var(--border-accent)]" />
+                </label>
+                <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] p-1" role="group" aria-label="Filtrar faixas">
+                  {(["all", "epic", "duration"] as const).map((filter) => (
+                    <button key={filter} type="button" onClick={() => { setTrackFilter(filter); setShowAllTracks(false); }} className={`cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-medium transition ${trackFilter === filter ? "bg-violet-500/20 text-violet-200" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>
+                      {filter === "all" ? "Todas" : filter === "epic" ? "Épicas" : "Com duração"}
+                    </button>
+                  ))}
+                </div>
+                <label className="sr-only" htmlFor="track-sort">Ordenar faixas</label>
+                <select id="track-sort" value={trackSort} onChange={(event) => setTrackSort(event.target.value as typeof trackSort)} className="h-10 cursor-pointer rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 text-xs text-[var(--text-secondary)] outline-none focus:border-[var(--border-accent)]">
+                  <option value="plays">Mais ouvidas</option>
+                  <option value="recent">Mais recentes</option>
+                  <option value="duration">Maior duração</option>
+                </select>
+              </div>
+            )}
             {/* Column headers */}
             <div className="grid grid-cols-[2rem_1fr_auto_auto_auto] sm:grid-cols-[2rem_1fr_1fr_auto_auto_auto] gap-3 sm:gap-4 px-4 pb-2 mb-1 border-b border-[var(--border-subtle)]">
               {[
@@ -1041,7 +1150,7 @@ export default function DashboardPage() {
                     <TrackSkeleton key={i} />
                   ))}
                 </motion.div>
-              ) : tracks.length === 0 ? (
+              ) : filteredTracks.length === 0 ? (
                 <motion.div
                   key="empty"
                   className="text-center py-12 text-[var(--text-tertiary)] text-sm"
@@ -1056,7 +1165,7 @@ export default function DashboardPage() {
                   animate="visible"
                   className="space-y-0.5 mt-2"
                 >
-                  {tracks.map((track, i) => (
+                  {(showAllTracks ? filteredTracks : filteredTracks.slice(0, 12)).map((track, i) => (
                     <TrackRow
                       key={track.id}
                       track={track}
@@ -1067,6 +1176,11 @@ export default function DashboardPage() {
                 </motion.div>
               )}
             </AnimatePresence>
+            {isListenBrainzSource && filteredTracks.length > 12 && (
+              <button type="button" onClick={() => setShowAllTracks((visible) => !visible)} className="mt-5 inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[var(--text-accent)] transition hover:text-violet-300">
+                {showAllTracks ? "Mostrar menos" : `Ver mais ${Math.min(38, filteredTracks.length - 12)} faixas`} <ChevronRight size={13} className={showAllTracks ? "-rotate-90" : "rotate-90"} />
+              </button>
+            )}
           </section>
 
           <section className="glass-card p-6">

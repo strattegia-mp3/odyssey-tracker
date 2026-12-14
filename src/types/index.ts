@@ -377,6 +377,21 @@ export interface TimelineDataPoint {
   listenCount?: number;
 }
 
+/** Contextual metrics derived only from listens already stored in Odyssey. */
+export interface LibraryInsights {
+  uniqueTracks: number;
+  uniqueArtists: number;
+  uniqueAlbums: number;
+  activeDays: number;
+  firstListenAt: string | null;
+  latestListenAt: string | null;
+  knownDurationRate: number;
+  epicUniqueTracks: number;
+  epicListenCount: number;
+  epicShareOfKnownDuration: number;
+  longestEpic: Pick<Track, "title" | "artist" | "durationMs" | "durationFormatted"> | null;
+}
+
 export type TimelineFilter = "week" | "month" | "year";
 
 /** Full dashboard payload returned by /api/dashboard. */
@@ -389,6 +404,8 @@ export interface DashboardData {
   currentlyPlaying: Track | null;
   /** Identifies whether metrics are built from normalized scrobbles or legacy Spotify data. */
   dataSource?: "listenbrainz" | "legacy";
+  /** Extra library metrics are available when the dashboard is built from ListenBrainz. */
+  insights?: LibraryInsights;
 }
 
 // ---------------------------------------------------------------------------
