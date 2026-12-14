@@ -134,20 +134,22 @@ function StatCard({
       <p className="text-xs text-[var(--text-secondary)] tracking-wider uppercase font-medium leading-none">
         {label}
       </p>
-      <div className={valueKind === "artist" ? "mt-auto" : "flex items-baseline gap-1.5 mt-auto"}>
-        <span
-          title={valueKind === "artist" ? value : undefined}
-          className={valueKind === "artist"
-            ? "block max-w-full break-words font-display text-xl font-bold leading-[1.04] text-[var(--text-primary)] sm:text-2xl"
-            : "font-stat text-3xl font-bold text-[var(--text-primary)] leading-none tabular-nums"}
-        >
-          {value}
-        </span>
-        {unit && (
-          <span className="text-xs text-[var(--text-secondary)] font-medium">
-            {unit}
+      <div className="mt-auto">
+        <div className={valueKind === "artist" ? "" : "flex items-baseline gap-1.5"}>
+          <span
+            title={valueKind === "artist" ? value : undefined}
+            className={valueKind === "artist"
+              ? "block max-w-full break-words font-display text-xl font-bold leading-[1.04] text-[var(--text-primary)] sm:text-2xl"
+              : "font-stat text-3xl font-bold text-[var(--text-primary)] leading-none tabular-nums"}
+          >
+            {value}
           </span>
-        )}
+          {unit && (
+            <span className="text-xs text-[var(--text-secondary)] font-medium">
+              {unit}
+            </span>
+          )}
+        </div>
         {detail && <p className="mt-2 text-xs text-[var(--text-secondary)]">{detail}</p>}
       </div>
     </motion.div>
@@ -915,7 +917,10 @@ export default function DashboardPage() {
           {
             icon: <Music size={16} />,
             label: "Escutas importadas",
-            value: (stats.totalListens ?? 0).toLocaleString("pt-BR"),
+            value: (insights?.processedListens ?? stats.totalListens ?? 0).toLocaleString("pt-BR"),
+            detail: insights && insights.processedListens !== (stats.totalListens ?? 0)
+              ? `${(stats.totalListens ?? 0).toLocaleString("pt-BR")} registros únicos salvos`
+              : undefined,
             accent: "purple" as const,
           },
           {
@@ -949,7 +954,7 @@ export default function DashboardPage() {
           {
             icon: <CheckCircle2 size={16} />,
             label: "Com duração",
-            value: `${stats.knownDurationPlays ?? 0}/${stats.totalListens ?? 0}`,
+            value: `${stats.knownDurationPlays ?? 0}/${insights?.processedListens ?? stats.totalListens ?? 0}`,
             accent: "purple" as const,
           },
         ]
