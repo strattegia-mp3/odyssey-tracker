@@ -464,7 +464,7 @@ function TimelineChart({
   isListenBrainzSource?: boolean;
 }) {
   const { dict } = useLanguage();
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
 
   const filters: TimelineFilter[] = ["week", "month", "year"];
   const filterLabels: Record<TimelineFilter, string> = {
@@ -473,78 +473,77 @@ function TimelineChart({
     year: dict.timeline.filterYear,
   };
 
-  // ── Filtro temporal real ─────────────────────────────────────────────────
-  // O DB entrega 365 dias; aqui cortamos pela janela selecionada.
-  const windowMs: Record<TimelineFilter, number> = {
-    week: 7 * 24 * 60 * 60 * 1000,
-    month: 30 * 24 * 60 * 60 * 1000,
-    year: 365 * 24 * 60 * 60 * 1000,
-  };
-  // eslint-disable-next-line react-hooks/purity
-  const cutoff = Date.now() - windowMs[filter];
-  const filtered = data.filter(
-    (d) => new Date(d.date + "T12:00:00Z").getTime() >= cutoff,
-  );
+  const chartData = useMemo(() => {
+    if (data.length === 0) return [];
 
-  // Para o filtro "ano" com muitos pontos, agregar por semana para legibilidade
-  function aggregateByWeek(days: TimelineDataPoint[]): TimelineDataPoint[] {
-    const weekMap = new Map<string, TimelineDataPoint>();
-    for (const d of days) {
-      const dt = new Date(d.date + "T12:00:00Z");
-      const dow = dt.getUTCDay(); // 0=dom
-      const diffToMon = (dow + 6) % 7;
-      const mon = new Date(dt.getTime() - diffToMon * 86400000);
-      const key = mon.toISOString().split("T")[0]!;
-      const ex = weekMap.get(key) ?? {
-        date: key,
+    const byDate = new Map(data.map((point) => [point.date, point]));
+    const sortedDates = [...byDate.keys()].sort();
+    const end = new Date(`${sortedDates.at(-1)}T12:00:00Z`);
+    const periodDays: Record<TimelineFilter, number> = {
+      week: 7,
+      month: 30,
+      year: 365,
+    };
+    const start = new Date(end);
+    start.setUTCDate(start.getUTCDate() - (periodDays[filter] - 1));
+
+    const daily: TimelineDataPoint[] = [];
+    for (let cursor = new Date(start); cursor <= end; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+      const date = cursor.toISOString().slice(0, 10);
+      daily.push(byDate.get(date) ?? {
+        date,
         epicMinutes: 0,
         totalMinutes: 0,
         epicPlays: 0,
-      };
-      weekMap.set(key, {
-        date: key,
-        epicMinutes: ex.epicMinutes + d.epicMinutes,
-        totalMinutes: ex.totalMinutes + d.totalMinutes,
-        epicPlays: ex.epicPlays + d.epicPlays,
+        listenCount: 0,
       });
     }
-    return Array.from(weekMap.values()).sort((a, b) =>
-      a.date.localeCompare(b.date),
-    );
-  }
 
-  const chartData =
-    filter === "year" && filtered.length > 31
-      ? aggregateByWeek(filtered)
-      : filtered;
+    if (filter !== "year") return daily;
 
-  const maxMin = Math.max(...chartData.map((d) => isListenBrainzSource ? (d.listenCount ?? 0) : d.epicMinutes), 1);
+    const months = new Map<string, TimelineDataPoint>();
+    for (const point of daily) {
+      const key = point.date.slice(0, 7);
+      const current = months.get(key) ?? {
+        date: `${key}-01`, epicMinutes: 0, totalMinutes: 0, epicPlays: 0, listenCount: 0,
+      };
+      current.epicMinutes += point.epicMinutes;
+      current.totalMinutes += point.totalMinutes;
+      current.epicPlays += point.epicPlays;
+      current.listenCount = (current.listenCount ?? 0) + (point.listenCount ?? 0);
+      months.set(key, current);
+    }
+    return [...months.values()];
+  }, [data, filter]);
 
-  // Label do eixo X adaptável ao filtro
-  function xLabel(dateStr: string, idx: number, total: number): string {
-    const dt = new Date(dateStr + "T12:00:00Z");
-    if (filter === "week") {
-      return dt
-        .toLocaleDateString("pt-BR", { weekday: "short" })
-        .replace(".", "");
-    }
-    if (filter === "month") {
-      const day = dt.getUTCDate();
-      // mostrar apenas dias múltiplos de 5 (ou primeiros e últimos) para não amontoar
-      if (day === 1 || day % 5 === 0 || idx === total - 1) return String(day);
-      return "";
-    }
-    // year / aggregated by week → mostrar mês
-    const isFirst = idx === 0;
-    const prevDate =
-      idx > 0 ? new Date(chartData[idx - 1]!.date + "T12:00:00Z") : null;
-    const isNewMonth = !prevDate || prevDate.getUTCMonth() !== dt.getUTCMonth();
-    if (isFirst || isNewMonth) {
-      return dt
-        .toLocaleDateString("pt-BR", { month: "short" })
-        .replace(".", "");
-    }
-    return "";
+  const valueOf = (point: TimelineDataPoint) =>
+    isListenBrainzSource ? point.listenCount ?? 0 : point.epicMinutes;
+  const maxValue = Math.max(...chartData.map(valueOf), 1);
+  const totalValue = chartData.reduce((sum, point) => sum + valueOf(point), 0);
+  const totalEpicPlays = chartData.reduce((sum, point) => sum + point.epicPlays, 0);
+  const peak = chartData.reduce<TimelineDataPoint | null>(
+    (best, point) => (!best || valueOf(point) > valueOf(best) ? point : best),
+    null,
+  );
+  const activePoints = chartData.filter((point) => valueOf(point) > 0).length;
+  const selected = chartData[selectedIdx ?? Math.max(0, chartData.length - 1)] ?? null;
+  const width = 1000;
+  const height = 228;
+  const padding = { top: 20, right: 18, bottom: 30, left: 18 };
+  const plotWidth = width - padding.left - padding.right;
+  const plotHeight = height - padding.top - padding.bottom;
+  const pointX = (index: number) => padding.left + (chartData.length <= 1 ? plotWidth / 2 : (index / (chartData.length - 1)) * plotWidth);
+  const pointY = (point: TimelineDataPoint) => padding.top + plotHeight - (valueOf(point) / maxValue) * plotHeight;
+  const linePath = chartData.map((point, index) => `${index === 0 ? "M" : "L"}${pointX(index).toFixed(2)},${pointY(point).toFixed(2)}`).join(" ");
+  const areaPath = chartData.length
+    ? `${linePath} L${pointX(chartData.length - 1).toFixed(2)},${(padding.top + plotHeight).toFixed(2)} L${pointX(0).toFixed(2)},${(padding.top + plotHeight).toFixed(2)} Z`
+    : "";
+
+  function formatDate(date: string, compact = false) {
+    return new Date(`${date}T12:00:00Z`).toLocaleDateString("pt-BR", compact
+      ? { day: "2-digit", month: filter === "year" ? "short" : undefined }
+      : { day: "2-digit", month: "short", year: "numeric" },
+    ).replace(".", "");
   }
 
   // Empty state
@@ -560,52 +559,15 @@ function TimelineChart({
     );
   }
 
-  if (chartData.length === 0) {
-    return (
-      <>
-        {/* Filter pills */}
-        <div className="flex gap-1 p-1 bg-[var(--bg-elevated)] rounded-xl w-fit border border-[var(--border-subtle)] mb-5">
-          {filters.map((f) => (
-            <button
-              key={f}
-              onClick={() => onFilterChange(f)}
-              className="relative px-4 py-1.5 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-            >
-              {filter === f && (
-                <motion.span
-                  layoutId="timeline-pill"
-                  className="absolute inset-0 bg-[var(--accent-primary)] rounded-lg"
-                  transition={{ type: "spring", stiffness: 400, damping: 30 }}
-                />
-              )}
-              <span
-                className={`relative z-10 ${filter === f ? "text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}
-              >
-                {filterLabels[f]}
-              </span>
-            </button>
-          ))}
-        </div>
-        <div className="text-center py-6 text-[var(--text-tertiary)] text-sm">
-          Sem dados para este período — tente sincronizar novamente
-        </div>
-      </>
-    );
-  }
-
-  const totalEpicMinInPeriod = chartData.reduce((s, d) => s + d.epicMinutes, 0);
-  const totalListensInPeriod = chartData.reduce((s, d) => s + (d.listenCount ?? 0), 0);
-
   return (
     <div className="space-y-5">
-      {/* Filter + summary */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-1 p-1 bg-[var(--bg-elevated)] rounded-xl border border-[var(--border-subtle)]">
           {filters.map((f) => (
             <button
               key={f}
-              onClick={() => onFilterChange(f)}
-              className="relative px-4 py-1.5 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+              onClick={() => { setSelectedIdx(null); onFilterChange(f); }}
+              className="relative cursor-pointer px-4 py-1.5 text-xs font-medium rounded-lg transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             >
               {filter === f && (
                 <motion.span
@@ -622,114 +584,72 @@ function TimelineChart({
             </button>
           ))}
         </div>
-        <span className="text-xs text-[var(--text-tertiary)]">
-          <span className="font-stat text-[var(--text-accent)] font-semibold">
-            {isListenBrainzSource ? totalListensInPeriod.toLocaleString("pt-BR") : `${(totalEpicMinInPeriod / 60).toFixed(1)}h`}
-          </span>{" "}
-          {isListenBrainzSource ? "escutas no período" : "épicas no período"}
-        </span>
+        <span className="text-xs text-[var(--text-tertiary)]">Período termina em <span className="text-[var(--text-secondary)]">{formatDate(chartData.at(-1)?.date ?? "")}</span></span>
       </div>
 
-      {/* Bars */}
-      <div className="relative flex items-end gap-0.5 sm:gap-1 h-36">
-        {chartData.map((point, i) => {
-          const epicPct = ((isListenBrainzSource ? (point.listenCount ?? 0) : point.epicMinutes) / maxMin) * 100;
-          const totalPct = isListenBrainzSource
-            ? 0
-            : Math.min((point.totalMinutes / (maxMin * 1.4)) * 100, 100);
-          const isHov = hoveredIdx === i;
-          const label = xLabel(point.date, i, chartData.length);
-
-          return (
-            <div
-              key={point.date}
-              className="flex-1 flex flex-col items-center gap-1 group cursor-default min-w-0"
-              onMouseEnter={() => setHoveredIdx(i)}
-              onMouseLeave={() => setHoveredIdx(null)}
-            >
-              {/* Tooltip */}
-              <AnimatePresence>
-                {isHov && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 4, scale: 0.95 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.12 }}
-                    className="absolute bottom-[calc(100%+4px)] z-20 bg-[var(--bg-elevated)] border border-[var(--border-default)] rounded-xl px-2.5 py-2 text-xs whitespace-nowrap shadow-lg pointer-events-none"
-                    style={{
-                      left: `${Math.min(Math.max((i / chartData.length) * 100, 2), 72)}%`,
-                      transform: "translateX(-50%)",
-                    }}
-                  >
-                    <p className="font-semibold text-[var(--text-primary)] mb-0.5">
-                      {point.date}
-                    </p>
-                    <p className="text-[var(--text-accent)]">
-                      {isListenBrainzSource
-                        ? `${point.listenCount ?? 0} escutas · ${point.epicPlays} faixas épicas`
-                        : `${point.epicMinutes}min épicos · ${point.epicPlays} plays`}
-                    </p>
-                    {!isListenBrainzSource && <p className="text-[var(--text-secondary)]">
-                      {point.totalMinutes}min total
-                    </p>}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              {/* Bar area */}
-              <div className="w-full flex-1 flex items-end relative">
-                {/* Total bar (bg) */}
-                {!isListenBrainzSource && <div
-                  className="absolute bottom-0 left-0 right-0 rounded-t-sm bg-[var(--bg-elevated)] border border-[var(--border-subtle)] transition-all duration-150"
-                  style={{ height: `${totalPct.toFixed(1)}%` }}
-                />}
-                {/* Epic bar */}
-                <motion.div
-                  className={`relative w-full rounded-t-sm transition-opacity duration-150 ${isHov ? "opacity-100" : "opacity-70"}`}
-                  style={{
-                    background:
-                      "linear-gradient(to top, var(--accent-primary), var(--accent-neon))",
-                  }}
-                  initial={{ height: "0%" }}
-                  animate={{ height: `${epicPct.toFixed(1)}%` }}
-                  transition={{
-                    delay: i * 0.02,
-                    duration: 0.5,
-                    ease: [0.16, 1, 0.3, 1],
-                  }}
-                />
-              </div>
-
-              {/* X-axis label */}
-              <span
-                className={`text-[0.6rem] font-stat min-h-[1em] leading-none transition-colors ${isHov ? "text-[var(--text-secondary)]" : "text-[var(--text-tertiary)]"}`}
-              >
-                {label}
-              </span>
-            </div>
-          );
-        })}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          ["Escutas", totalValue.toLocaleString("pt-BR"), "no período"],
+          ["Média diária", (totalValue / Math.max(activePoints, 1)).toFixed(0), activePoints === 1 ? "dia ativo" : "por dia ativo"],
+          ["Pico de atividade", peak ? valueOf(peak).toLocaleString("pt-BR") : "0", peak ? formatDate(peak.date, true) : "sem registros"],
+          ["Faixas épicas", totalEpicPlays.toLocaleString("pt-BR"), "com duração ≥ 8 min"],
+        ].map(([label, value, detail]) => (
+          <div key={label} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-3">
+            <p className="text-[0.65rem] font-semibold uppercase tracking-[0.11em] text-[var(--text-tertiary)]">{label}</p>
+            <p className="mt-1 font-stat text-xl font-bold tabular-nums text-[var(--text-primary)]">{value}</p>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)] truncate">{detail}</p>
+          </div>
+        ))}
       </div>
 
-      {/* Legend */}
-      <div className="flex items-center gap-4 text-xs text-[var(--text-tertiary)]">
-        <span className="flex items-center gap-1.5">
-          <span
-            className="w-3 h-2 rounded-sm inline-block"
-            style={{
-              background:
-                "linear-gradient(to right, var(--accent-primary), var(--accent-neon))",
-            }}
-          />
-          {isListenBrainzSource ? "Escutas" : "Épico"}
-        </span>
-        {!isListenBrainzSource && <span className="flex items-center gap-1.5">
-          <span className="w-3 h-2 rounded-sm inline-block bg-[var(--bg-elevated)] border border-[var(--border-subtle)]" />
-          Total
-        </span>}
-        <span className="ml-auto opacity-60">
-          {chartData.length} pontos · {filtered.length} dias
-        </span>
+      <div className="relative overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[linear-gradient(135deg,rgba(124,58,237,0.10),transparent_42%,rgba(34,211,238,0.06))] p-3 sm:p-5">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-[var(--text-primary)]">Atividade de escuta</p>
+            <p className="text-xs text-[var(--text-secondary)]">Selecione um ponto para inspecionar o dia ou mês.</p>
+          </div>
+          <div className="hidden text-right sm:block">
+            <p className="font-stat text-lg font-bold text-[var(--text-accent)]">{maxValue.toLocaleString("pt-BR")}</p>
+            <p className="text-[0.65rem] text-[var(--text-tertiary)]">maior valor</p>
+          </div>
+        </div>
+        <div className="relative h-52">
+          <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="h-full w-full overflow-visible" role="img" aria-label="Gráfico de atividade de escuta">
+            <defs>
+              <linearGradient id="timeline-fill" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor="var(--accent-neon)" stopOpacity="0.48" />
+                <stop offset="100%" stopColor="var(--accent-primary)" stopOpacity="0.04" />
+              </linearGradient>
+              <linearGradient id="timeline-line" x1="0" x2="1" y1="0" y2="0">
+                <stop offset="0%" stopColor="var(--accent-primary)" />
+                <stop offset="100%" stopColor="var(--accent-neon)" />
+              </linearGradient>
+            </defs>
+            {[0, 1, 2, 3].map((line) => {
+              const y = padding.top + (plotHeight / 3) * line;
+              return <line key={line} x1={padding.left} x2={width - padding.right} y1={y} y2={y} stroke="var(--border-subtle)" strokeDasharray="4 6" />;
+            })}
+            <path d={areaPath} fill="url(#timeline-fill)" />
+            <path d={linePath} fill="none" stroke="url(#timeline-line)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+            {chartData.map((point, index) => {
+              const active = index === (selectedIdx ?? chartData.length - 1);
+              return <circle key={point.date} cx={pointX(index)} cy={pointY(point)} r={active ? 7 : 4} fill={active ? "var(--text-primary)" : "var(--accent-neon)"} stroke="var(--accent-primary)" strokeWidth={active ? 4 : 2} className="transition-all duration-150" />;
+            })}
+          </svg>
+          <div className="absolute inset-x-0 inset-y-0 grid" style={{ gridTemplateColumns: `repeat(${chartData.length}, minmax(0, 1fr))` }}>
+            {chartData.map((point, index) => (
+              <button key={point.date} type="button" onClick={() => setSelectedIdx(index)} className="cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-neon)]" aria-label={`${formatDate(point.date)}: ${valueOf(point)} escutas`} />
+            ))}
+          </div>
+        </div>
+        <div className="mt-2 flex justify-between text-[0.65rem] font-medium text-[var(--text-tertiary)]">
+          <span>{formatDate(chartData[0]?.date ?? "", true)}</span>
+          <span>{formatDate(chartData.at(-1)?.date ?? "", true)}</span>
+        </div>
+        {selected && <motion.div key={selected.date} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-accent)] bg-[var(--bg-base)]/80 px-3.5 py-3">
+          <div><p className="text-xs text-[var(--text-secondary)]">{formatDate(selected.date)}</p><p className="mt-0.5 font-semibold text-[var(--text-primary)]">{valueOf(selected).toLocaleString("pt-BR")} {isListenBrainzSource ? "escutas" : "minutos épicos"}</p></div>
+          <div className="flex gap-4 text-xs text-[var(--text-secondary)]"><span><b className="text-[var(--text-accent)]">{selected.epicPlays}</b> faixas épicas</span><span><b className="text-[var(--text-primary)]">{selected.totalMinutes}</b> min confirmados</span></div>
+        </motion.div>}
       </div>
     </div>
   );
