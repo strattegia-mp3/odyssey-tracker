@@ -1,7 +1,7 @@
 import { normalizeMusicBrainzId, normalizeMusicText, sanitizeMusicText } from "@/lib/services/music-normalization";
 
 const BASE_URL = "https://api.listenbrainz.org/1";
-const USER_AGENT = "OdysseyTracker/0.1 (https://odyssey-tracker.vercel.app)";
+const USER_AGENT = "Odyssey.fm/0.1 (https://odyssey-fm.vercel.app)";
 
 type RawListen = { listened_at?: number; track_metadata?: { track_name?: string; artist_name?: string; release_name?: string; additional_info?: { recording_mbid?: string; duration_ms?: number | string; duration?: number | string } } };
 

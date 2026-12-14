@@ -19,7 +19,7 @@ export default function RootPage() {
         <nav className="flex items-center justify-between" aria-label="Principal">
           <div className="flex items-center gap-3">
             <OdysseyMark size={40} shape="round" className="shrink-0 shadow-[var(--shadow-glow-purple)] rounded-full" />
-            <span className="font-display text-sm font-bold uppercase tracking-[0.22em]">Odyssey Tracker</span>
+            <span className="font-display text-sm font-bold tracking-[0.14em]">Odyssey.fm</span>
           </div>
           <div className="flex items-center gap-4">
             <Link href="/privacy" className="text-sm text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]">Privacidade</Link>
@@ -46,7 +46,7 @@ export default function RootPage() {
           </div>
         </div>
         <footer className="relative z-10 flex flex-wrap justify-between gap-3 pt-6 text-xs text-[var(--text-tertiary)]">
-          <span>Odyssey Tracker · Música em contexto.</span>
+          <span>Odyssey.fm · Música em contexto.</span>
           <Link href="/privacy" className="hover:text-[var(--text-secondary)]">Política de privacidade</Link>
         </footer>
       </section>

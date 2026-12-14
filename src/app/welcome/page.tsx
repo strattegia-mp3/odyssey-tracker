@@ -75,7 +75,7 @@ function WelcomeContent() {
   return <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-[var(--bg-base)] px-5 py-10">
     <div className="fixed inset-0 pointer-events-none" aria-hidden><div className="aura-blob aura-blob--purple" style={{ width: 620, height: 620, top: "-20%", left: "-10%" }} /><div className="aura-blob aura-blob--gold" style={{ width: 420, height: 420, bottom: "-14%", right: "-8%" }} /></div>
     <motion.form onSubmit={submit} initial={{ opacity: 0, y: 22, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.45 }} className="glass-card relative z-10 w-full max-w-md p-7 sm:p-9">
-      <div className="flex items-center gap-3"><OdysseyMark size={44} shape="round" className="rounded-full shadow-[var(--shadow-glow-purple)]" /><span className="text-sm font-semibold uppercase tracking-[0.16em] text-[var(--text-secondary)]">Odyssey Tracker</span></div>
+      <div className="flex items-center gap-3"><OdysseyMark size={44} shape="round" className="rounded-full shadow-[var(--shadow-glow-purple)]" /><span className="text-sm font-semibold tracking-[0.14em] text-[var(--text-secondary)]">Odyssey.fm</span></div>
       <span className="mt-9 flex h-11 w-11 items-center justify-center rounded-xl bg-violet-500/10 text-[var(--text-accent)]"><UserRound size={20} /></span>
       <p className="mt-5 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--text-accent)]"><Sparkles size={14} /> Sua identidade</p>
       <h1 className="mt-3 font-display text-3xl font-bold">Como você quer ser chamado?</h1>

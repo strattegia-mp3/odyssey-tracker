@@ -12,7 +12,7 @@ type OdysseyMarkProps = {
 export function OdysseyMark({
   size = 40,
   className,
-  label = "Odyssey Tracker",
+  label = "Odyssey.fm",
   shape = "square",
 }: OdysseyMarkProps) {
   const prefix = `odyssey-${useId().replace(/:/g, "")}`;

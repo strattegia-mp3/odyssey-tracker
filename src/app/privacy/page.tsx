@@ -4,7 +4,7 @@ import { ArrowLeft, ShieldCheck } from "lucide-react";
 
 export const metadata: Metadata = {
   title: "Privacidade",
-  description: "Como o Odyssey Tracker trata os seus dados musicais.",
+  description: "Como o Odyssey.fm trata os seus dados musicais.",
 };
 
 export default function PrivacyPage() {

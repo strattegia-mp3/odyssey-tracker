@@ -10,7 +10,7 @@ import {
 
 const MUSICBRAINZ_BASE_URL = "https://musicbrainz.org/ws/2";
 const COVER_ART_BASE_URL = "https://coverartarchive.org";
-const USER_AGENT = "OdysseyTracker/0.1 (https://odyssey-tracker.vercel.app)";
+const USER_AGENT = "Odyssey.fm/0.1 (https://odyssey-fm.vercel.app)";
 const MIN_REQUEST_INTERVAL_MS = 1_500;
 const MAX_RETRIES = 2;
 let nextMusicBrainzRequestAt = 0;

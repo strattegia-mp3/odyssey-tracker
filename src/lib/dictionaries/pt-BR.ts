@@ -6,7 +6,7 @@ import type { LanguageDictionary } from "@/types";
 
 export const ptBR: LanguageDictionary = {
   nav: {
-    brand: "Odyssey Tracker",
+    brand: "Odyssey.fm",
     tagline: "Sua jornada épica em dados",
     toggleTheme: "Alternar tema",
     toggleLanguage: "Switch to English",

@@ -126,7 +126,7 @@ export function ListenBrainzConnectModal({ onConnected }: ListenBrainzConnectMod
                 <header className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-5">
                   <div className="flex items-center gap-3">
                     <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-500/10 text-[var(--text-accent)]"><Waves size={20} /></span>
-                    <div><p className="text-sm font-semibold text-[var(--text-primary)]">Odyssey Tracker</p><p className="text-xs text-[var(--text-tertiary)]">Conexão de histórico musical</p></div>
+                    <div><p className="text-sm font-semibold text-[var(--text-primary)]">Odyssey.fm</p><p className="text-xs text-[var(--text-tertiary)]">Conexão de histórico musical</p></div>
                   </div>
                   <button type="button" onClick={close} disabled={saving} aria-label="Fechar conexão" className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"><X size={18} /></button>
                 </header>

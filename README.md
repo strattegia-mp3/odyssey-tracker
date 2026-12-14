@@ -1,4 +1,4 @@
-# Odyssey Tracker
+# Odyssey.fm
 
 Uma aplicação de portfólio para transformar histórico de escuta em métricas de faixas épicas: músicas com 8 minutos ou mais.
 
@@ -48,7 +48,7 @@ Para habilitar contas recuperáveis por e-mail:
 
 ~~~env
 EMAIL_SERVER=smtp://usuario:senha@smtp.seu-provedor.com:587
-EMAIL_FROM="Odyssey Tracker <contato@seu-dominio.com>"
+EMAIL_FROM="Odyssey.fm <contato@seu-dominio.com>"
 ~~~
 
 Spotify e Last.fm são opcionais para o fluxo ListenBrainz. Configure suas chaves somente se for disponibilizar essas integrações.

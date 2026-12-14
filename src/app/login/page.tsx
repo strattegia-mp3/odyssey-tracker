@@ -221,7 +221,7 @@ function LoginContent() {
               <p className="mt-5 max-w-lg text-base leading-relaxed text-[var(--text-secondary)]">Importe sua história musical e transforme milhares de escutas em padrões, artistas e momentos que realmente marcaram sua jornada.</p>
             </div>
           </div>
-          <ul className="relative mt-auto grid gap-3 pt-12" aria-label="O que o Odyssey Tracker oferece">
+          <ul className="relative mt-auto grid gap-3 pt-12" aria-label="O que o Odyssey.fm oferece">
             {FEATURES.map(({ icon: Icon, key }) => <li key={key} className="flex items-center gap-3 rounded-xl border border-white/5 bg-black/10 px-4 py-3 text-sm text-[var(--text-secondary)]"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/10 text-[var(--text-accent)]"><Icon size={15} /></span>{featureText[lang][key]}</li>)}
           </ul>
           <p className="relative mt-6 flex items-center gap-2 text-xs text-[var(--text-tertiary)]"><ShieldCheck size={14} className="text-emerald-400" /> Você controla as fontes conectadas e pode retomar a importação quando quiser.</p>

@@ -42,21 +42,21 @@ const firaCode = Fira_Code({
 // ---------------------------------------------------------------------------
 
 export const metadata: Metadata = {
-  title: { default: "Odyssey Tracker", template: "%s | Odyssey Tracker" },
+  title: { default: "Odyssey.fm", template: "%s | Odyssey.fm" },
   description:
     "Explore sua jornada musical e faixas épicas com dados públicos do ListenBrainz.",
   metadataBase: new URL(
-    process.env.NEXT_PUBLIC_APP_URL ?? "https://odyssey-tracker.vercel.app",
+    process.env.NEXT_PUBLIC_APP_URL ?? "https://odyssey-fm.vercel.app",
   ),
   openGraph: {
     type: "website",
-    title: "Odyssey Tracker",
+    title: "Odyssey.fm",
     description: "Track your epic music journey.",
-    siteName: "Odyssey Tracker",
+    siteName: "Odyssey.fm",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Odyssey Tracker",
+    title: "Odyssey.fm",
     description: "Sua jornada musical, em contexto.",
   },
   robots: { index: true, follow: true },

@@ -337,20 +337,20 @@ export function Header({
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         {/* Brand */}
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="relative shrink-0">
+        <Link href="/dashboard" aria-label="Ir para o painel Odyssey.fm" title="Ir para o painel" className="group -ml-2 flex min-w-0 items-center gap-3 rounded-xl px-2 py-1.5 transition hover:bg-white/[0.045] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]">
+          <div className="relative shrink-0 transition-transform duration-200 group-hover:scale-105 group-active:scale-95">
             <OdysseyMark size={36} shape="round" className="rounded-full shadow-[var(--shadow-glow-purple)]" />
-            <span className="absolute inset-0 rounded-full ring-1 ring-[var(--accent-primary)] opacity-60 pulse-ring" />
+            <span className="absolute inset-0 rounded-full ring-1 ring-[var(--accent-primary)] opacity-60 transition-opacity group-hover:opacity-100 pulse-ring" />
           </div>
           <div className="min-w-0">
-            <p className="font-display font-bold text-sm tracking-widest uppercase text-[var(--text-primary)] leading-none">
+            <p className="font-display font-bold text-sm tracking-[0.14em] text-[var(--text-primary)] leading-none">
               {dict.nav.brand}
             </p>
             <p className="text-[0.62rem] text-[var(--text-tertiary)] tracking-wider mt-0.5 leading-none hidden sm:block">
               {dict.nav.tagline}
             </p>
           </div>
-        </div>
+        </Link>
 
         {/* Controls */}
         <div className="flex items-center gap-2">

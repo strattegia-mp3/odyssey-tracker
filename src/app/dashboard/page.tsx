@@ -1295,7 +1295,7 @@ export default function DashboardPage() {
           className="text-center text-xs text-[var(--text-tertiary)] pt-4 pb-2"
         >
           <p>
-            Odyssey Tracker · Dados via{" "}
+            Odyssey.fm · Dados via{" "}
             <span className="text-[var(--text-accent)]">
               ListenBrainz
             </span>
