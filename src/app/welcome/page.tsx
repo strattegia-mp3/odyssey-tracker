@@ -7,7 +7,7 @@ import { motion } from "framer-motion";
 import { ArrowRight, Loader2, Sparkles, UserRound } from "lucide-react";
 import { OdysseyMark } from "@/components/brand/OdysseyMark";
 
-const SAFE_DESTINATIONS = new Set(["/dashboard", "/sources"]);
+const SAFE_DESTINATIONS = new Set(["/dashboard", "/sources", "/library", "/reports", "/achievements", "/profile"]);
 
 function WelcomeContent() {
   const router = useRouter();

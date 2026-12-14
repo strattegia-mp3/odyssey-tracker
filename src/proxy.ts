@@ -22,6 +22,10 @@ import { getToken } from "next-auth/jwt";
 // Rotas que exigem sessão válida (com onboarding completo)
 const PROTECTED_PREFIXES = [
   "/dashboard",
+  "/library",
+  "/reports",
+  "/achievements",
+  "/profile",
   "/sources",
   "/welcome",
   "/api/dashboard",
@@ -32,6 +36,7 @@ const PROTECTED_PREFIXES = [
   "/api/sources",
   "/api/listenbrainz",
   "/api/profile",
+  "/api/achievements",
 ];
 
 // Rotas que exigem apenas sessão válida (onboarding pode estar pendente)
@@ -100,7 +105,7 @@ export default async function proxy(req: NextRequest) {
       );
     }
     const welcomeUrl = new URL("/welcome", req.url);
-    if (pathname === "/sources" || pathname === "/dashboard") {
+    if (["/sources", "/dashboard", "/library", "/reports", "/achievements", "/profile"].includes(pathname)) {
       welcomeUrl.searchParams.set("next", pathname);
     }
     return NextResponse.redirect(welcomeUrl);

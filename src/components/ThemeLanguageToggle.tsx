@@ -6,6 +6,7 @@
 // =============================================================================
 
 import { useState, useRef, useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Moon,
@@ -17,6 +18,12 @@ import {
   User,
   AlertCircle,
   ExternalLink,
+  Compass,
+  LayoutDashboard,
+  LibraryBig,
+  ChartNoAxesCombined,
+  Trophy,
+  Radio,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -135,6 +142,36 @@ function LanguageToggle() {
       </AnimatePresence>
     </motion.button>
   );
+}
+
+// ---------------------------------------------------------------------------
+// Odyssey navigation — keeps the expanding product surface in one place.
+// ---------------------------------------------------------------------------
+
+const odysseyDestinations = [
+  { href: "/dashboard", label: "Painel", detail: "Sua visão geral", icon: LayoutDashboard },
+  { href: "/library", label: "Biblioteca", detail: "Faixas importadas", icon: LibraryBig },
+  { href: "/reports", label: "Relatórios", detail: "Hábitos musicais", icon: ChartNoAxesCombined },
+  { href: "/achievements", label: "Conquistas", detail: "Marcos da jornada", icon: Trophy },
+  { href: "/profile", label: "Perfil", detail: "Conta e identidade", icon: User },
+  { href: "/sources", label: "Importação", detail: "ListenBrainz", icon: Radio },
+];
+
+function OdysseyNavigation() {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onOutside = (event: MouseEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false); };
+    const onEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", onOutside); document.addEventListener("keydown", onEscape);
+    return () => { document.removeEventListener("mousedown", onOutside); document.removeEventListener("keydown", onEscape); };
+  }, []);
+  const active = odysseyDestinations.find((item) => pathname === item.href);
+  return <div ref={ref} className="relative">
+    <motion.button type="button" onClick={() => setOpen((value) => !value)} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }} aria-expanded={open} aria-haspopup="menu" className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] px-3 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--border-accent)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"><Compass size={15} className="text-[var(--text-accent)]" /><span className="hidden md:block">{active?.label ?? "Explorar"}</span><ChevronDown size={12} className={`transition-transform ${open ? "rotate-180" : ""}`} /></motion.button>
+    <AnimatePresence>{open && <motion.nav initial={{ opacity: 0, y: -8, scale: .97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -8, scale: .97 }} transition={{ duration: .16 }} aria-label="Navegação Odyssey" className="absolute right-0 top-11 z-50 w-[min(23rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 shadow-[var(--shadow-card)]"><p className="px-3 pb-2 pt-1 text-[.65rem] font-semibold uppercase tracking-[.14em] text-[var(--text-tertiary)]">Seu Odyssey</p><div className="grid gap-1 sm:grid-cols-2">{odysseyDestinations.map((item) => { const Icon = item.icon; const selected = pathname === item.href; return <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className={`group flex cursor-pointer items-center gap-3 rounded-xl p-3 transition ${selected ? "bg-violet-500/14 text-violet-100" : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"}`}><span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${selected ? "bg-violet-500/20" : "bg-[var(--bg-elevated)] group-hover:text-[var(--text-accent)]"}`}><Icon size={16} /></span><span className="min-w-0"><span className="block text-xs font-semibold">{item.label}</span><span className="mt-0.5 block truncate text-[.68rem] text-[var(--text-tertiary)]">{item.detail}</span></span></Link>; })}</div></motion.nav>}</AnimatePresence>
+  </div>;
 }
 
 // ---------------------------------------------------------------------------
@@ -315,6 +352,7 @@ export function Header({
 
         {/* Controls */}
         <div className="flex items-center gap-2">
+          <OdysseyNavigation />
           {/* Sync button */}
           <motion.button
             onClick={onSync}

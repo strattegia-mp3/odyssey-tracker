@@ -1,0 +1,45 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
+import { Award, Check, ChevronRight, Compass, Database, Disc3, Flame, LockKeyhole, Sparkles, Trophy } from "lucide-react";
+
+import { Header } from "@/components/ThemeLanguageToggle";
+import { useAchievements } from "@/hooks/useOdyssey";
+import type { AchievementCategory, AchievementIcon, OdysseyAchievement } from "@/types";
+
+const filters: Array<{ value: "all" | AchievementCategory; label: string }> = [
+  { value: "all", label: "Todas" }, { value: "journey", label: "Jornada" }, { value: "consistency", label: "Constância" }, { value: "discovery", label: "Descoberta" }, { value: "epic", label: "Épicas" }, { value: "catalog", label: "Catálogo" },
+];
+const categoryNames: Record<AchievementCategory, string> = { journey: "Jornada", consistency: "Constância", discovery: "Descoberta", epic: "Épicas", catalog: "Catálogo" };
+const rarityClass = { common: "border-slate-400/20 bg-slate-400/10 text-slate-200", rare: "border-cyan-400/25 bg-cyan-400/10 text-cyan-100", epic: "border-violet-400/30 bg-violet-500/10 text-violet-100", legendary: "border-amber-400/35 bg-amber-400/10 text-amber-100" };
+function Icon({ name, size = 19 }: { name: AchievementIcon; size?: number }) { const props = { size, strokeWidth: 1.9 }; if (name === "flame") return <Flame {...props} />; if (name === "compass") return <Compass {...props} />; if (name === "database") return <Database {...props} />; if (name === "trophy") return <Trophy {...props} />; if (name === "disc") return <Disc3 {...props} />; return <Sparkles {...props} />; }
+function progress(achievement: OdysseyAchievement) { return Math.min(100, Math.round(achievement.progress / achievement.target * 100)); }
+
+export default function AchievementsPage() {
+  const router = useRouter();
+  const { status } = useSession();
+  const { data, error, isLoading } = useAchievements();
+  const [filter, setFilter] = useState<"all" | AchievementCategory>("all");
+  useEffect(() => { if (status === "unauthenticated") router.replace("/login"); }, [router, status]);
+  const achievements = useMemo(() => data?.achievements.filter((item) => filter === "all" || item.category === filter) ?? [], [data?.achievements, filter]);
+  if (status === "loading") return <main className="min-h-dvh bg-[var(--bg-base)]" />;
+  return <div className="min-h-dvh bg-[var(--bg-base)]"><Header syncState={{ isSyncing: false, lastSyncedAt: null, error: null }} onSync={() => router.push("/sources")} syncLabel="Atualizar escutas" />
+    <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:py-12">
+      <section className="overflow-hidden rounded-3xl border border-violet-400/20 bg-[radial-gradient(circle_at_82%_12%,rgba(250,204,21,.15),transparent_23%),linear-gradient(125deg,rgba(124,58,237,.2),transparent_58%)] p-6 sm:p-8">
+        <div className="flex flex-col justify-between gap-7 lg:flex-row lg:items-end"><div className="max-w-2xl"><p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[.14em] text-violet-200"><Award size={15} /> Conquistas Odyssey</p><h1 className="mt-3 font-display text-3xl font-bold text-[var(--text-primary)] sm:text-4xl">Cada escuta deixa uma <span className="text-gradient-gold">marca na jornada.</span></h1><p className="mt-3 text-sm leading-relaxed text-[var(--text-secondary)]">Metas vivas, calculadas a partir do seu histórico importado. Quanto mais a biblioteca revela, mais capítulos você desbloqueia.</p></div>
+          <div className="grid grid-cols-2 gap-3 sm:min-w-[19rem]"><HeroMetric label="Conquistas" value={data ? `${data.summary.unlockedCount}/${data.summary.totalCount}` : "—"} icon={<Trophy size={17} />} /><HeroMetric label="Nível da odisseia" value={data ? `${data.summary.epicScore}%` : "—"} icon={<Sparkles size={17} />} /></div></div>
+        {data?.summary.nextAchievement && <div className="mt-7 flex flex-col gap-3 rounded-2xl border border-white/10 bg-[var(--bg-base)]/50 p-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-violet-200"><Icon name={data.summary.nextAchievement.icon} /></span><div><p className="text-xs text-[var(--text-tertiary)]">Próxima conquista</p><p className="font-semibold text-[var(--text-primary)]">{data.summary.nextAchievement.title} <span className="font-stat text-violet-200">· {data.summary.nextAchievement.progress}/{data.summary.nextAchievement.target}</span></p></div></div><div className="h-2 w-full overflow-hidden rounded-full bg-black/20 sm:w-48"><div className="h-full rounded-full bg-gradient-to-r from-violet-500 to-cyan-300 transition-all duration-700" style={{ width: `${progress(data.summary.nextAchievement)}%` }} /></div></div>}
+      </section>
+      <div className="mt-7 flex gap-2 overflow-x-auto pb-1">{filters.map((item) => <button key={item.value} type="button" onClick={() => setFilter(item.value)} className={`shrink-0 cursor-pointer rounded-xl border px-3 py-2 text-xs font-semibold transition ${filter === item.value ? "border-violet-400/45 bg-violet-500/15 text-violet-100" : "border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>{item.label}</button>)}</div>
+      {isLoading ? <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{Array.from({ length: 6 }).map((_, index) => <div key={index} className="skeleton h-48 rounded-2xl" />)}</div> : error ? <div className="mt-6 rounded-2xl border border-red-500/25 bg-red-500/5 p-8 text-center text-sm text-red-200">Não foi possível calcular suas conquistas agora.</div> : <section className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{achievements.map((achievement) => <AchievementCard key={achievement.id} achievement={achievement} />)}</section>}
+      {!isLoading && data?.achievements.length === 0 && <EmptyAchievements />}
+    </main>
+  </div>;
+}
+
+function HeroMetric({ label, value, icon }: { label: string; value: string; icon: React.ReactNode }) { return <div className="rounded-2xl border border-white/10 bg-[var(--bg-base)]/45 p-4"><span className="text-amber-200">{icon}</span><p className="mt-3 text-[.68rem] font-semibold uppercase tracking-[.1em] text-[var(--text-tertiary)]">{label}</p><p className="mt-1 font-stat text-2xl font-bold text-[var(--text-primary)]">{value}</p></div>; }
+function AchievementCard({ achievement }: { achievement: OdysseyAchievement }) { const completion = progress(achievement); return <article className={`relative overflow-hidden rounded-2xl border p-5 transition duration-300 hover:-translate-y-0.5 ${achievement.unlocked ? "border-violet-400/30 bg-[linear-gradient(145deg,rgba(124,58,237,.16),var(--bg-surface))] shadow-[0_12px_30px_rgba(91,70,232,.1)]" : "border-[var(--border-default)] bg-[var(--bg-surface)]"}`}><div className="flex items-start justify-between gap-3"><span className={`flex h-11 w-11 items-center justify-center rounded-2xl ${achievement.unlocked ? "bg-violet-500/18 text-violet-100" : "bg-[var(--bg-elevated)] text-[var(--text-tertiary)]"}`}>{achievement.unlocked ? <Icon name={achievement.icon} size={21} /> : <LockKeyhole size={19} />}</span><span className={`rounded-full border px-2 py-1 text-[.6rem] font-semibold uppercase tracking-wide ${rarityClass[achievement.rarity]}`}>{achievement.rarity}</span></div><p className="mt-5 text-[.65rem] font-semibold uppercase tracking-[.12em] text-[var(--text-tertiary)]">{categoryNames[achievement.category]}</p><h2 className="mt-1 font-display text-xl font-bold text-[var(--text-primary)]">{achievement.title}</h2><p className="mt-2 min-h-10 text-sm leading-relaxed text-[var(--text-secondary)]">{achievement.description}</p><div className="mt-5"><div className="mb-2 flex justify-between text-xs"><span className={achievement.unlocked ? "text-emerald-300" : "text-[var(--text-secondary)]"}>{achievement.unlocked ? <span className="inline-flex items-center gap-1"><Check size={13} /> Desbloqueada</span> : "Em progresso"}</span><span className="font-stat text-[var(--text-primary)]">{achievement.progress}/{achievement.target}</span></div><div className="h-2 overflow-hidden rounded-full bg-[var(--bg-elevated)]"><div className={`h-full rounded-full transition-all duration-700 ${achievement.unlocked ? "bg-gradient-to-r from-violet-500 to-amber-300" : "bg-gradient-to-r from-violet-600 to-cyan-300"}`} style={{ width: `${completion}%` }} /></div></div></article>; }
+function EmptyAchievements() { return <div className="mt-6 rounded-2xl border border-dashed border-[var(--border-default)] p-10 text-center"><Sparkles className="mx-auto text-violet-200" size={28} /><p className="mt-3 font-semibold text-[var(--text-primary)]">Sua jornada começa com a primeira escuta.</p><Link href="/sources" className="mt-3 inline-flex cursor-pointer items-center gap-1 text-sm font-semibold text-[var(--text-accent)]">Importar histórico <ChevronRight size={15} /></Link></div>; }

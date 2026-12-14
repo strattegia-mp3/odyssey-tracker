@@ -1,14 +1,40 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import type { ApiResult } from "@/types";
+import type { ApiResult, ProfileData } from "@/types";
 
 export const runtime = "nodejs";
 
-type ProfilePayload = {
+function serializeProfile(user: {
   name: string | null;
-  profileNameCompleted: boolean;
-};
+  email: string | null;
+  image: string | null;
+  profileNameSetAt: Date | null;
+  listenBrainzSources: Array<{
+    username: string;
+    historyImportedCount: number;
+    totalListensEstimate: number | null;
+    lastImportedAt: Date | null;
+    historyImportComplete: boolean;
+  }>;
+  _count: { listenBrainzListens: number };
+} | null): ProfileData {
+  const source = user?.listenBrainzSources[0] ?? null;
+  return {
+    name: user?.name ?? null,
+    email: user?.email ?? null,
+    image: user?.image ?? null,
+    profileNameCompleted: Boolean(user?.profileNameSetAt),
+    importedListens: user?._count.listenBrainzListens ?? 0,
+    source: source ? {
+      username: source.username,
+      importedCount: source.historyImportedCount,
+      totalEstimate: source.totalListensEstimate,
+      lastImportedAt: source.lastImportedAt?.toISOString() ?? null,
+      importComplete: source.historyImportComplete,
+    } : null,
+  };
+}
 
 function normalizeName(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -17,18 +43,25 @@ function normalizeName(value: unknown): string | null {
   return name;
 }
 
-export async function GET(): Promise<NextResponse<ApiResult<ProfilePayload>>> {
+export async function GET(): Promise<NextResponse<ApiResult<ProfileData>>> {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
 
   try {
     const user = await prisma.user.findUnique({
       where: { id: session.user.id },
-      select: { name: true, profileNameSetAt: true },
+      select: {
+        name: true, email: true, image: true, profileNameSetAt: true,
+        listenBrainzSources: {
+          orderBy: { lastImportedAt: "desc" }, take: 1,
+          select: { username: true, historyImportedCount: true, totalListensEstimate: true, lastImportedAt: true, historyImportComplete: true },
+        },
+        _count: { select: { listenBrainzListens: true } },
+      },
     });
     return NextResponse.json({
       ok: true,
-      data: { name: user?.name ?? null, profileNameCompleted: Boolean(user?.profileNameSetAt) },
+      data: serializeProfile(user),
     });
   } catch (error) {
     console.error("[GET /api/profile]", error);
@@ -39,7 +72,7 @@ export async function GET(): Promise<NextResponse<ApiResult<ProfilePayload>>> {
   }
 }
 
-export async function POST(request: NextRequest): Promise<NextResponse<ApiResult<ProfilePayload>>> {
+export async function POST(request: NextRequest): Promise<NextResponse<ApiResult<ProfileData>>> {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
 
@@ -63,9 +96,16 @@ export async function POST(request: NextRequest): Promise<NextResponse<ApiResult
         profileNameSetAt: new Date(),
       },
       update: { name, profileNameSetAt: new Date() },
-      select: { name: true, profileNameSetAt: true },
+      select: {
+        name: true, email: true, image: true, profileNameSetAt: true,
+        listenBrainzSources: {
+          orderBy: { lastImportedAt: "desc" }, take: 1,
+          select: { username: true, historyImportedCount: true, totalListensEstimate: true, lastImportedAt: true, historyImportComplete: true },
+        },
+        _count: { select: { listenBrainzListens: true } },
+      },
     });
-    return NextResponse.json({ ok: true, data: { name: user.name, profileNameCompleted: Boolean(user.profileNameSetAt) } });
+    return NextResponse.json({ ok: true, data: serializeProfile(user) });
   } catch (error) {
     console.error("[POST /api/profile]", error);
     return NextResponse.json(

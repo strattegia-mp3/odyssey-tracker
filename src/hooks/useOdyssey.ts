@@ -17,6 +17,8 @@ import type {
   LibraryTrackSort,
   ListeningReport,
   ListeningReportPeriod,
+  AchievementData,
+  ProfileData,
 } from "@/types";
 
 // ---------------------------------------------------------------------------
@@ -102,6 +104,23 @@ export function useListeningReport(period: ListeningReportPeriod) {
     `/api/reports?period=${period}`,
     fetcher<ListeningReport>,
     { revalidateOnFocus: false, keepPreviousData: true, dedupingInterval: 30_000 },
+  );
+}
+
+/** Computed milestones based only on the current imported library. */
+export function useAchievements() {
+  return useSWR<AchievementData>(
+    "/api/achievements",
+    fetcher<AchievementData>,
+    { revalidateOnFocus: false, dedupingInterval: 30_000 },
+  );
+}
+
+export function useProfile() {
+  return useSWR<ProfileData>(
+    "/api/profile",
+    fetcher<ProfileData>,
+    { revalidateOnFocus: false, dedupingInterval: 30_000 },
   );
 }
 

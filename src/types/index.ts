@@ -483,6 +483,49 @@ export interface ListeningReport {
   topTags: Array<{ name: string; listens: number }>;
 }
 
+export type AchievementCategory = "journey" | "consistency" | "discovery" | "epic" | "catalog";
+export type AchievementIcon = "spark" | "disc" | "flame" | "compass" | "database" | "trophy";
+
+/** A milestone calculated exclusively from the listens already imported by the user. */
+export interface OdysseyAchievement {
+  id: string;
+  title: string;
+  description: string;
+  category: AchievementCategory;
+  icon: AchievementIcon;
+  target: number;
+  progress: number;
+  unlocked: boolean;
+  rarity: "common" | "rare" | "epic" | "legendary";
+}
+
+export interface AchievementSummary {
+  unlockedCount: number;
+  totalCount: number;
+  epicScore: number;
+  nextAchievement: OdysseyAchievement | null;
+}
+
+export interface AchievementData {
+  achievements: OdysseyAchievement[];
+  summary: AchievementSummary;
+}
+
+export interface ProfileData {
+  name: string | null;
+  email: string | null;
+  image: string | null;
+  profileNameCompleted: boolean;
+  importedListens: number;
+  source: {
+    username: string;
+    importedCount: number;
+    totalEstimate: number | null;
+    lastImportedAt: string | null;
+    importComplete: boolean;
+  } | null;
+}
+
 /** Full dashboard payload returned by /api/dashboard. */
 export interface DashboardData {
   stats: OdysseyStats;
