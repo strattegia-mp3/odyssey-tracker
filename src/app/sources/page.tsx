@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -50,11 +50,9 @@ type BatchProgress = {
   completed: boolean;
 };
 
-const BATCH_OPTIONS = [
-  { value: 1_000, label: "1.000" },
-  { value: 5_000, label: "5.000", recommended: true },
-  { value: 10_000, label: "10.000" },
-];
+const LISTENS_PER_BATCH = 5_000;
+const LISTENS_PER_PAGE = 1_000;
+const PAUSE_BETWEEN_BATCHES_MS = 350;
 
 const formatNumber = (value: number) => value.toLocaleString("pt-BR");
 
@@ -65,9 +63,10 @@ export default function SourcesPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [connecting, setConnecting] = useState(false);
-  const [batchSize, setBatchSize] = useState(5_000);
   const [importingSourceId, setImportingSourceId] = useState<string | null>(null);
   const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
+  const [pauseRequested, setPauseRequested] = useState(false);
+  const stopImportRef = useRef(false);
 
   const loadSources = useCallback(async () => {
     const response = await fetch("/api/sources/listenbrainz");
@@ -112,76 +111,105 @@ export default function SourcesPage() {
     }
   }
 
-  async function importHistory(
+  async function importBatch(
     sourceId: string,
-    requestedSize: number,
     initialScanned: number,
     initialImported: number,
     estimatedTotal: number | null,
-  ) {
-    setImportingSourceId(sourceId);
-    setError(null);
-
+  ): Promise<BatchProgress> {
     let scannedInBatch = 0;
     let importedInBatch = 0;
     let totalScanned = initialScanned;
     let totalImported = initialImported;
     let completed = false;
 
-    setBatchProgress({
-      sourceId,
-      targetSize: requestedSize,
-      scannedInBatch,
-      importedInBatch,
-      totalScanned,
-      totalImported,
-      estimatedTotal,
-      completed,
-    });
+    const publishProgress = () => {
+      const progress = {
+        sourceId,
+        targetSize: LISTENS_PER_BATCH,
+        scannedInBatch,
+        importedInBatch,
+        totalScanned,
+        totalImported,
+        estimatedTotal,
+        completed,
+      };
+      setBatchProgress(progress);
+      return progress;
+    };
+
+    publishProgress();
+    for (let page = 0; page < LISTENS_PER_BATCH / LISTENS_PER_PAGE; page += 1) {
+      if (stopImportRef.current) return publishProgress();
+
+      const response = await fetch("/api/sources/listenbrainz/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceId, mode: "history" }),
+      });
+      const json = (await response.json()) as {
+        ok: boolean;
+        data?: HistoryResult;
+        error?: string;
+      };
+      if (!json.ok || !json.data) {
+        throw new Error(json.error ?? "Não foi possível importar o histórico.");
+      }
+
+      scannedInBatch += json.data.scanned;
+      importedInBatch += json.data.imported;
+      totalScanned = json.data.totalScanned ?? initialScanned + scannedInBatch;
+      totalImported = json.data.totalImported ?? initialImported + importedInBatch;
+      estimatedTotal = json.data.estimatedTotal ?? estimatedTotal;
+      completed = Boolean(json.data.completed) || !json.data.hasMore;
+      const progress = publishProgress();
+
+      if (completed || stopImportRef.current) return progress;
+    }
+
+    return publishProgress();
+  }
+
+  async function startAutomaticImport(
+    sourceId: string,
+    initialScanned: number,
+    initialImported: number,
+    estimatedTotal: number | null,
+  ) {
+    setImportingSourceId(sourceId);
+    setPauseRequested(false);
+    stopImportRef.current = false;
+    setError(null);
+
+    let scanned = initialScanned;
+    let imported = initialImported;
+    let total = estimatedTotal;
+    let completed = false;
 
     try {
-      const pages = Math.ceil(requestedSize / 1_000);
-      for (let page = 0; page < pages; page += 1) {
-        const response = await fetch("/api/sources/listenbrainz/import", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sourceId, mode: "history" }),
-        });
-        const json = (await response.json()) as {
-          ok: boolean;
-          data?: HistoryResult;
-          error?: string;
-        };
-        if (!json.ok || !json.data) {
-          throw new Error(json.error ?? "Não foi possível importar o histórico.");
+      while (!stopImportRef.current && !completed) {
+        const progress = await importBatch(sourceId, scanned, imported, total);
+        scanned = progress.totalScanned;
+        imported = progress.totalImported;
+        total = progress.estimatedTotal;
+        completed = progress.completed;
+
+        if (!completed && !stopImportRef.current) {
+          await new Promise((resolve) => window.setTimeout(resolve, PAUSE_BETWEEN_BATCHES_MS));
         }
-
-        scannedInBatch += json.data.scanned;
-        importedInBatch += json.data.imported;
-        totalScanned = json.data.totalScanned ?? initialScanned + scannedInBatch;
-        totalImported = json.data.totalImported ?? initialImported + importedInBatch;
-        estimatedTotal = json.data.estimatedTotal ?? estimatedTotal;
-        completed = Boolean(json.data.completed) || !json.data.hasMore;
-
-        setBatchProgress({
-          sourceId,
-          targetSize: requestedSize,
-          scannedInBatch,
-          importedInBatch,
-          totalScanned,
-          totalImported,
-          estimatedTotal,
-          completed,
-        });
-
-        if (!json.data.hasMore) break;
       }
-      await loadSources();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível importar o histórico.");
     } finally {
       setImportingSourceId(null);
+      setPauseRequested(false);
+      await loadSources();
     }
+  }
+
+  function requestImportPause() {
+    stopImportRef.current = true;
+    setPauseRequested(true);
   }
 
   async function connectSource() {
@@ -204,7 +232,7 @@ export default function SourcesPage() {
         throw new Error(json.error ?? "Não foi possível salvar a fonte.");
       }
 
-      await importHistory(json.data.id, batchSize, 0, 0, preview.totalListens);
+      await startAutomaticImport(json.data.id, 0, 0, preview.totalListens);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar a fonte.");
     } finally {
@@ -307,7 +335,7 @@ export default function SourcesPage() {
                   className="mt-6 inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-emerald-500/30 px-4 text-sm font-semibold text-emerald-300 transition hover:bg-emerald-500/10 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {connecting || importingSourceId ? <Loader2 className="animate-spin" size={15} /> : <CheckCircle2 size={15} />}
-                  Conectar e importar {formatNumber(batchSize)} escutas
+                  Conectar e iniciar importação automática
                 </button>
               </div>
             )}
@@ -320,7 +348,7 @@ export default function SourcesPage() {
               <div>
                 <h2 className="font-display text-2xl font-bold">Seu histórico</h2>
                 <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                  Escolha o tamanho do próximo bloco. Os dados já importados nunca são repetidos.
+                  A importação continua automaticamente em blocos fixos de 5.000 escutas. Os dados já importados nunca são repetidos.
                 </p>
               </div>
               <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-tertiary)]">
@@ -338,7 +366,8 @@ export default function SourcesPage() {
                 const complete = progress?.completed ?? source.historyImportComplete;
                 const percent = total && total > 0 ? Math.min(100, Math.round((scanned / total) * 100)) : null;
                 const remaining = total && total > scanned ? total - scanned : 0;
-                const remainingBatches = remaining > 0 ? Math.ceil(remaining / batchSize) : 0;
+                const remainingBatches = remaining > 0 ? Math.ceil(remaining / LISTENS_PER_BATCH) : 0;
+                const batchPercent = progress ? Math.min(100, Math.round((progress.scannedInBatch / LISTENS_PER_BATCH) * 100)) : 0;
 
                 return (
                   <article key={source.id} className="glass-card overflow-hidden">
@@ -375,38 +404,52 @@ export default function SourcesPage() {
 
                         {!complete && (
                           <div className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4 lg:max-w-sm">
-                            <p className="text-sm font-semibold">Próximo bloco</p>
-                            <div className="mt-3 grid grid-cols-3 gap-2" role="group" aria-label="Tamanho do próximo lote">
-                              {BATCH_OPTIONS.map((option) => (
-                                <button
-                                  key={option.value}
-                                  type="button"
-                                  disabled={importingSourceId !== null}
-                                  onClick={() => setBatchSize(option.value)}
-                                  className={`relative h-10 cursor-pointer rounded-lg border text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${batchSize === option.value ? "border-[var(--border-accent)] bg-violet-500/15 text-violet-200" : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-default)]"}`}
-                                >
-                                  {option.label}
-                                  {option.recommended && <span className="absolute -top-2 left-1/2 -translate-x-1/2 rounded-full bg-violet-600 px-1.5 py-0.5 text-[0.5rem] uppercase tracking-wide text-white">ideal</span>}
-                                </button>
-                              ))}
+                            <div className="flex items-center justify-between gap-3">
+                              <div>
+                                <p className="text-sm font-semibold">Importação automática</p>
+                                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">Blocos fixos de {formatNumber(LISTENS_PER_BATCH)} escutas</p>
+                              </div>
+                              {importing && <span className="flex items-center gap-1.5 rounded-full bg-violet-500/15 px-2 py-1 text-[0.65rem] font-semibold uppercase tracking-wider text-violet-200"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-300" />Ativa</span>}
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => void importHistory(source.id, batchSize, source.historyScannedCount, source.historyImportedCount, source.totalListensEstimate)}
-                              disabled={importingSourceId !== null}
-                              className="mt-4 inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
-                            >
-                              {importing ? <Loader2 className="animate-spin" size={16} /> : <ChevronRight size={16} />}
-                              {importing && activeProgress
-                                ? `Importando ${formatNumber(activeProgress.scannedInBatch)} de ${formatNumber(activeProgress.targetSize)}`
-                                : `Importar ${formatNumber(batchSize)} escutas`}
-                            </button>
-                            <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-[var(--text-tertiary)]">
-                              <Clock3 className="mt-0.5 shrink-0" size={13} />
-                              {remainingBatches > 0
-                                ? `Cerca de ${remainingBatches} bloco${remainingBatches === 1 ? "" : "s"} de ${formatNumber(batchSize)} restante${remainingBatches === 1 ? "" : "s"}.`
-                                : "O fim do histórico será identificado automaticamente."}
-                            </p>
+
+                            {importing && activeProgress ? (
+                              <div className="mt-5" aria-live="polite">
+                                <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                                  <span>{pauseRequested ? "Finalizando a etapa atual…" : `Processando etapa ${Math.min(5, Math.ceil(activeProgress.scannedInBatch / LISTENS_PER_PAGE) || 1)} de 5`}</span>
+                                  <span>{formatNumber(activeProgress.scannedInBatch)} / {formatNumber(LISTENS_PER_BATCH)}</span>
+                                </div>
+                                <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-base)]">
+                                  <div className="h-full rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-400 to-cyan-300 transition-all duration-500" style={{ width: `${batchPercent}%` }} />
+                                </div>
+                                <p className="mt-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+                                  {pauseRequested ? "A pausa será aplicada assim que esta página de mil escutas terminar." : "O Odyssey segue para o próximo bloco sozinho; você não precisa clicar novamente."}
+                                </p>
+                                <button type="button" onClick={requestImportPause} disabled={pauseRequested} className="mt-4 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] px-4 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-60">
+                                  {pauseRequested ? <Loader2 className="animate-spin" size={15} /> : null}
+                                  {pauseRequested ? "Pausando com segurança…" : "Pausar após esta etapa"}
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <p className="mt-5 text-sm leading-relaxed text-[var(--text-secondary)]">
+                                  {remainingBatches > 0
+                                    ? `Faltam cerca de ${remainingBatches} blocos. Comece uma vez e deixe o Odyssey trabalhar automaticamente.`
+                                    : "O fim do histórico será identificado automaticamente."}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => void startAutomaticImport(source.id, scanned, imported, total)}
+                                  disabled={importingSourceId !== null}
+                                  className="mt-4 inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  <ChevronRight size={16} /> Iniciar importação automática
+                                </button>
+                                <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-[var(--text-tertiary)]">
+                                  <Clock3 className="mt-0.5 shrink-0" size={13} />
+                                  Mantenha esta página aberta. Se sair, o ponto salvo permitirá continuar depois.
+                                </p>
+                              </>
+                            )}
                           </div>
                         )}
                       </div>
@@ -415,7 +458,7 @@ export default function SourcesPage() {
                       <div className="border-t border-[var(--border-subtle)] bg-emerald-500/5 px-5 py-3 text-sm text-emerald-300 sm:px-6">
                         {complete
                           ? "Histórico concluído. Suas métricas já podem usar todas as escutas encontradas."
-                          : `${formatNumber(progress.scannedInBatch)} escutas verificadas neste bloco. Continue quando quiser.`}
+                          : `${formatNumber(progress.scannedInBatch)} escutas verificadas no último bloco. A retomada automática está pronta quando você decidir continuar.`}
                       </div>
                     )}
                   </article>
