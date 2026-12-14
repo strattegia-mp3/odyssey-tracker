@@ -44,7 +44,7 @@ const firaCode = Fira_Code({
 export const metadata: Metadata = {
   title: { default: "Odyssey Tracker", template: "%s | Odyssey Tracker" },
   description:
-    "Track your progressive metal epic track listening with Spotify & Last.fm.",
+    "Explore sua jornada musical e faixas épicas com dados públicos do ListenBrainz.",
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_APP_URL ?? "https://odyssey-tracker.vercel.app",
   ),

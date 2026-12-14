@@ -1136,7 +1136,7 @@ export default function DashboardPage() {
           <p>
             Odyssey Tracker · Dados via{" "}
             <span className="text-[var(--text-accent)]">
-              {isListenBrainzSource ? "ListenBrainz" : "Spotify e Last.fm"}
+              ListenBrainz
             </span>
           </p>
           <p className="mt-1 font-stat">
