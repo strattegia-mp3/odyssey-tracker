@@ -3,7 +3,7 @@ import { auth } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import {
   getListenBrainzListenPage,
-  getRecentListenBrainzListens,
+  type ListenBrainzListenPage,
 } from "@/lib/services/listenbrainz";
 import { enrichPendingMusicMetadata } from "@/lib/services/music-metadata";
 
@@ -11,6 +11,68 @@ export const runtime = "nodejs";
 
 type ImportMode = "recent" | "history";
 type ImportAction = "pause" | "resume";
+
+const INCREMENTAL_PAGE_SIZE = 1_000;
+const INCREMENTAL_MAX_PAGES = 12;
+
+/**
+ * Pull only listening events newer than this source's most recent local event.
+ * The first request uses ListenBrainz `min_ts`; when a user produced over one
+ * page of new listens, following pages move backwards from the oldest newly
+ * seen timestamp and stop immediately at the local watermark. The database
+ * unique key remains the final race-safe guard if two syncs overlap.
+ */
+async function importIncrementalListens(source: { id: string; userId: string; username: string }) {
+  const latest = await prisma.listenBrainzListen.findFirst({
+    where: { sourceId: source.id },
+    orderBy: { listenedAt: "desc" },
+    select: { listenedAt: true },
+  });
+  const watermark = latest ? Math.floor(latest.listenedAt.getTime() / 1_000) : null;
+  let scanned = 0;
+  let imported = 0;
+  let pageCount = 0;
+  let cursor: number | null = null;
+  let reachedWatermark = watermark === null;
+  let newestListenTimestamp: number | null = null;
+
+  while (pageCount < INCREMENTAL_MAX_PAGES) {
+    const page: ListenBrainzListenPage = cursor === null
+      // Include the watermark second: ListenBrainz timestamps have one-second
+      // precision, so two different listens can legitimately share it. The
+      // database key discards the already-known overlap safely.
+      ? await getListenBrainzListenPage(source.username, { count: INCREMENTAL_PAGE_SIZE, minTimestamp: watermark === null ? undefined : Math.max(0, watermark - 1) })
+      : await getListenBrainzListenPage(source.username, { count: INCREMENTAL_PAGE_SIZE, maxTimestamp: cursor });
+    pageCount += 1;
+    scanned += page.scanned;
+    const newListens = watermark === null
+      ? page.listens
+      : page.listens.filter((listen) => Math.floor(listen.listenedAt.getTime() / 1_000) >= watermark);
+    if (newListens.length) {
+      const newestPageTimestamp = Math.max(...newListens.map((listen) => listen.listenedAt.getTime()));
+      newestListenTimestamp = Math.max(newestListenTimestamp ?? 0, newestPageTimestamp);
+      const created = await prisma.listenBrainzListen.createMany({
+        data: newListens.map((listen) => ({ ...listen, userId: source.userId, sourceId: source.id })),
+        skipDuplicates: true,
+      });
+      imported += created.count;
+    }
+
+    const crossedWatermark = watermark !== null && newListens.length !== page.listens.length;
+    reachedWatermark ||= crossedWatermark || page.scanned < INCREMENTAL_PAGE_SIZE;
+    if (reachedWatermark || page.oldestTimestamp === null) break;
+    cursor = page.oldestTimestamp;
+  }
+
+  return {
+    imported,
+    scanned,
+    pageCount,
+    since: latest?.listenedAt.toISOString() ?? null,
+    newestListenAt: newestListenTimestamp ? new Date(newestListenTimestamp).toISOString() : null,
+    hasMore: !reachedWatermark,
+  };
+}
 
 export async function POST(request: NextRequest) {
   const session = await auth();
@@ -50,14 +112,17 @@ export async function POST(request: NextRequest) {
 
   try {
     if (mode === "recent") {
-      const listens = await getRecentListenBrainzListens(source.username);
-      const result = await prisma.listenBrainzListen.createMany({
-        data: listens.map((listen) => ({ ...listen, userId: session.user.id, sourceId: source.id })),
-        skipDuplicates: true,
-      });
+      const result = await importIncrementalListens(source);
       await prisma.listenBrainzSource.update({
         where: { id: source.id },
-        data: { lastImportedAt: new Date(), lastAutomaticImportAt: new Date(), lastError: null },
+        // Keep the source-facing total aligned with the exact createMany
+        // result; skipped overlap rows never inflate the imported count.
+        data: {
+          lastImportedAt: new Date(),
+          lastAutomaticImportAt: new Date(),
+          lastError: null,
+          historyImportedCount: { increment: result.imported },
+        },
       });
       const enrichment = await enrichPendingMusicMetadata(session.user.id, 3).catch((error) => {
         console.error("[ListenBrainz import enrichment]", error);
@@ -65,7 +130,7 @@ export async function POST(request: NextRequest) {
       });
       return NextResponse.json({
         ok: true,
-        data: { mode, imported: result.count, scanned: listens.length, hasMore: false, enrichment },
+        data: { mode, ...result, enrichment, syncedAt: new Date().toISOString() },
       });
     }
 

@@ -55,10 +55,12 @@ export type ListenBrainzListenPage = {
  */
 export async function getListenBrainzListenPage(
   username: string,
-  { count = 100, maxTimestamp }: { count?: number; maxTimestamp?: number } = {},
+  { count = 100, maxTimestamp, minTimestamp }: { count?: number; maxTimestamp?: number; minTimestamp?: number } = {},
 ): Promise<ListenBrainzListenPage> {
+  if (maxTimestamp && minTimestamp) throw new Error("Use apenas um limite de tempo por consulta ao ListenBrainz.");
   const params = new URLSearchParams({ count: String(Math.min(Math.max(count, 1), 1000)) });
   if (maxTimestamp) params.set("max_ts", String(Math.floor(maxTimestamp)));
+  if (minTimestamp) params.set("min_ts", String(Math.floor(minTimestamp)));
   const response = await fetch(`${BASE_URL}/user/${encodeURIComponent(username)}/listens?${params}`, { headers: { "User-Agent": USER_AGENT, Accept: "application/json" }, cache: "no-store" });
   if (response.status === 404) throw new Error("Usuário não encontrado no ListenBrainz.");
   if (response.status === 429) throw new Error("O ListenBrainz pediu uma pausa. Tente novamente em instantes.");

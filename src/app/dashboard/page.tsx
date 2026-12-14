@@ -777,12 +777,14 @@ export default function DashboardPage() {
   const [isListenBrainzSyncing, setIsListenBrainzSyncing] = useState(false);
   const [listenBrainzSyncError, setListenBrainzSyncError] = useState<string | null>(null);
   const [listenBrainzLastSyncedAt, setListenBrainzLastSyncedAt] = useState<string | null>(null);
+  const [listenBrainzSyncSummary, setListenBrainzSyncSummary] = useState<{ imported: number; scanned: number; hasMore: boolean } | null>(null);
 
   const syncListenBrainz = useCallback(async () => {
     if (isListenBrainzSyncing) return;
 
     setIsListenBrainzSyncing(true);
     setListenBrainzSyncError(null);
+    setListenBrainzSyncSummary(null);
     try {
       const sourcesResponse = await fetch("/api/sources/listenbrainz");
       const sourcesJson = (await sourcesResponse.json()) as {
@@ -805,11 +807,17 @@ export default function DashboardPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ sourceId: source.id }),
           });
-          const json = (await response.json()) as { ok: boolean; error?: string };
+          const json = (await response.json()) as { ok: boolean; data?: { imported: number; scanned: number; hasMore: boolean; syncedAt?: string }; error?: string };
           if (!json.ok) throw new Error(json.error ?? "Não foi possível importar as escutas.");
+          return json.data ?? { imported: 0, scanned: 0, hasMore: false };
         }),
       );
-      await Promise.all(results);
+      const summary = results.reduce((total, result) => ({
+        imported: total.imported + result.imported,
+        scanned: total.scanned + result.scanned,
+        hasMore: total.hasMore || result.hasMore,
+      }), { imported: 0, scanned: 0, hasMore: false });
+      setListenBrainzSyncSummary(summary);
       setListenBrainzLastSyncedAt(new Date().toISOString());
       await mutate();
     } catch (error) {
@@ -981,14 +989,19 @@ export default function DashboardPage() {
       <main className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pb-24 pt-10 space-y-6">
         {/* Banner de progresso de sincronização em tempo real (SSE) */}
         {isListenBrainzMode ? (
-          (activeIsSyncing || activeSyncError) && (
+          (activeIsSyncing || activeSyncError || listenBrainzSyncSummary) && (
             <div
               role="status"
               className={`glass-card px-4 py-3 flex items-center gap-3 text-sm border ${activeSyncError ? "border-red-500/30 bg-red-500/5" : "border-[var(--border-accent)] bg-violet-500/5"}`}
             >
               <Database size={16} className={activeSyncError ? "text-red-400" : "text-[var(--text-accent)]"} />
               <p className="flex-1 text-xs text-[var(--text-secondary)]">
-                {activeSyncError ?? "Importando as suas 100 escutas mais recentes do ListenBrainz..."}
+                {activeSyncError
+                  ?? (activeIsSyncing
+                    ? "Buscando apenas as escutas novas desde a sua última atualização…"
+                    : listenBrainzSyncSummary?.imported
+                      ? `${listenBrainzSyncSummary.imported.toLocaleString("pt-BR")} nova${listenBrainzSyncSummary.imported === 1 ? " escuta foi" : "s escutas foram"} adicionada${listenBrainzSyncSummary.imported === 1 ? "" : "s"} com segurança.${listenBrainzSyncSummary.hasMore ? " Há mais registros novos para buscar." : ""}`
+                      : `Nenhuma escuta nova chegou desde a última atualização. ${listenBrainzSyncSummary?.scanned ? `${listenBrainzSyncSummary.scanned.toLocaleString("pt-BR")} registro${listenBrainzSyncSummary.scanned === 1 ? " foi" : "s foram"} verificado${listenBrainzSyncSummary.scanned === 1 ? "" : "s"}.` : ""}`)}
               </p>
               {activeSyncError && (
                 <button onClick={syncListenBrainz} className="text-xs font-medium text-[var(--text-accent)] hover:underline">
