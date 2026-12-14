@@ -53,7 +53,9 @@ export function createMusicLookupKey(input: {
   releaseName?: string | null;
 }) {
   if (input.recordingMbid) return `mbid:${input.recordingMbid.toLowerCase()}`;
-  return `text:${clean(input.artistName)}\u0000${clean(input.trackName)}\u0000${clean(input.releaseName ?? "")}`;
+  // PostgreSQL text cannot contain NUL (\u0000). JSON keeps boundaries between
+  // normalized fields without risking ambiguous concatenation or invalid bytes.
+  return `text:${JSON.stringify([clean(input.artistName), clean(input.trackName), clean(input.releaseName ?? "")])}`;
 }
 
 async function musicBrainzRequest<T>(path: string): Promise<T> {

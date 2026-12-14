@@ -37,6 +37,7 @@ type HistoryResult = {
   totalImported?: number;
   totalScanned?: number;
   estimatedTotal?: number | null;
+  enrichment?: { resolved: number; linked: number; remaining: number; failed: number } | null;
 };
 
 type BatchProgress = {
@@ -48,6 +49,8 @@ type BatchProgress = {
   totalImported: number;
   estimatedTotal: number | null;
   completed: boolean;
+  enrichedInBatch: number;
+  metadataRemaining: number | null;
 };
 
 const LISTENS_PER_BATCH = 5_000;
@@ -122,6 +125,8 @@ export default function SourcesPage() {
     let totalScanned = initialScanned;
     let totalImported = initialImported;
     let completed = false;
+    let enrichedInBatch = 0;
+    let metadataRemaining: number | null = null;
 
     const publishProgress = () => {
       const progress = {
@@ -133,6 +138,8 @@ export default function SourcesPage() {
         totalImported,
         estimatedTotal,
         completed,
+        enrichedInBatch,
+        metadataRemaining,
       };
       setBatchProgress(progress);
       return progress;
@@ -162,6 +169,8 @@ export default function SourcesPage() {
       totalImported = json.data.totalImported ?? initialImported + importedInBatch;
       estimatedTotal = json.data.estimatedTotal ?? estimatedTotal;
       completed = Boolean(json.data.completed) || !json.data.hasMore;
+      enrichedInBatch += json.data.enrichment?.resolved ?? 0;
+      metadataRemaining = json.data.enrichment?.remaining ?? metadataRemaining;
       const progress = publishProgress();
 
       if (completed || stopImportRef.current) return progress;
@@ -368,6 +377,7 @@ export default function SourcesPage() {
                 const remaining = total && total > scanned ? total - scanned : 0;
                 const remainingBatches = remaining > 0 ? Math.ceil(remaining / LISTENS_PER_BATCH) : 0;
                 const batchPercent = progress ? Math.min(100, Math.round((progress.scannedInBatch / LISTENS_PER_BATCH) * 100)) : 0;
+                const cataloguingOnly = Boolean(importing && progress && progress.scannedInBatch === 0 && progress.metadataRemaining !== null);
 
                 return (
                   <article key={source.id} className="glass-card overflow-hidden">
@@ -415,14 +425,16 @@ export default function SourcesPage() {
                             {importing && activeProgress ? (
                               <div className="mt-5" aria-live="polite">
                                 <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-                                  <span>{pauseRequested ? "Finalizando a etapa atual…" : `Processando etapa ${Math.min(5, Math.ceil(activeProgress.scannedInBatch / LISTENS_PER_PAGE) || 1)} de 5`}</span>
-                                  <span>{formatNumber(activeProgress.scannedInBatch)} / {formatNumber(LISTENS_PER_BATCH)}</span>
+                                  <span>{pauseRequested ? "Finalizando a etapa atual…" : cataloguingOnly ? "Catalogando metadados encontrados…" : `Processando etapa ${Math.min(5, Math.ceil(activeProgress.scannedInBatch / LISTENS_PER_PAGE) || 1)} de 5`}</span>
+                                  <span>{cataloguingOnly ? `${activeProgress.enrichedInBatch} faixas` : `${formatNumber(activeProgress.scannedInBatch)} / ${formatNumber(LISTENS_PER_BATCH)}`}</span>
                                 </div>
                                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-base)]">
                                   <div className="h-full rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-400 to-cyan-300 transition-all duration-500" style={{ width: `${batchPercent}%` }} />
                                 </div>
                                 <p className="mt-3 text-xs leading-relaxed text-[var(--text-secondary)]">
-                                  {pauseRequested ? "A pausa será aplicada assim que esta página de mil escutas terminar." : "O Odyssey segue para o próximo bloco sozinho; você não precisa clicar novamente."}
+                                  {pauseRequested
+                                    ? "A pausa será aplicada assim que esta página de mil escutas e seus metadados terminarem."
+                                    : `O Odyssey importa as escutas e confirma metadados em seguida. ${activeProgress.enrichedInBatch} faixas verificadas neste bloco${activeProgress.metadataRemaining !== null ? ` · ${formatNumber(activeProgress.metadataRemaining)} aguardam` : ""}.`}
                                 </p>
                                 <button type="button" onClick={requestImportPause} disabled={pauseRequested} className="mt-4 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] px-4 text-sm font-semibold text-[var(--text-primary)] transition hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-60">
                                   {pauseRequested ? <Loader2 className="animate-spin" size={15} /> : null}

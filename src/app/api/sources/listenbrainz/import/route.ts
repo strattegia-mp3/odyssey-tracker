@@ -5,6 +5,7 @@ import {
   getListenBrainzListenPage,
   getRecentListenBrainzListens,
 } from "@/lib/services/listenbrainz";
+import { enrichPendingMusicMetadata } from "@/lib/services/music-metadata";
 
 export const runtime = "nodejs";
 
@@ -42,24 +43,34 @@ export async function POST(request: NextRequest) {
         where: { id: source.id },
         data: { lastImportedAt: new Date(), lastError: null },
       });
+      const enrichment = await enrichPendingMusicMetadata(session.user.id, 3).catch((error) => {
+        console.error("[ListenBrainz import enrichment]", error);
+        return null;
+      });
       return NextResponse.json({
         ok: true,
-        data: { mode, imported: result.count, scanned: listens.length, hasMore: false },
+        data: { mode, imported: result.count, scanned: listens.length, hasMore: false, enrichment },
       });
     }
 
     if (source.historyImportComplete) {
+      const enrichment = await enrichPendingMusicMetadata(session.user.id, 8).catch((error) => {
+        console.error("[ListenBrainz final enrichment]", error);
+        return null;
+      });
+      const metadataPending = enrichment?.remaining ?? 0;
       return NextResponse.json({
         ok: true,
         data: {
           mode,
           imported: 0,
           scanned: 0,
-          hasMore: false,
-          completed: true,
+          hasMore: metadataPending > 0,
+          completed: metadataPending === 0,
           totalImported: source.historyImportedCount,
           totalScanned: source.historyScannedCount,
           estimatedTotal: source.totalListensEstimate,
+          enrichment,
         },
       });
     }
@@ -73,14 +84,14 @@ export async function POST(request: NextRequest) {
       data: page.listens.map((listen) => ({ ...listen, userId: session.user.id, sourceId: source.id })),
       skipDuplicates: true,
     });
-    const hasMore = page.scanned === 1000 && page.oldestTimestamp !== null;
+    const hasMoreHistory = page.scanned === 1000 && page.oldestTimestamp !== null;
     const updated = await prisma.listenBrainzSource.update({
       where: { id: source.id },
       data: {
         lastImportedAt: new Date(),
         lastError: null,
-        historyImportCursor: hasMore ? page.oldestTimestamp : null,
-        historyImportComplete: !hasMore,
+        historyImportCursor: hasMoreHistory ? page.oldestTimestamp : null,
+        historyImportComplete: !hasMoreHistory,
         historyImportedCount: { increment: result.count },
         historyScannedCount: { increment: page.scanned },
       },
@@ -91,6 +102,14 @@ export async function POST(request: NextRequest) {
         totalListensEstimate: true,
       },
     });
+    // Import is the primary journey. A small metadata batch follows each page
+    // automatically, so longer histories improve progressively with no second
+    // action or a large request that could time out on Vercel.
+    const enrichment = await enrichPendingMusicMetadata(session.user.id, 3).catch((error) => {
+      console.error("[ListenBrainz import enrichment]", error);
+      return null;
+    });
+    const hasMore = hasMoreHistory || (enrichment?.remaining ?? 0) > 0;
     return NextResponse.json({
       ok: true,
       data: {
@@ -98,10 +117,11 @@ export async function POST(request: NextRequest) {
         imported: result.count,
         scanned: page.scanned,
         hasMore,
-        completed: updated.historyImportComplete,
+        completed: updated.historyImportComplete && (enrichment?.remaining ?? 0) === 0,
         totalImported: updated.historyImportedCount,
         totalScanned: updated.historyScannedCount,
         estimatedTotal: updated.totalListensEstimate,
+        enrichment,
       },
     });
   } catch (error) {

@@ -8,7 +8,7 @@
 // • Sync button triggers /api/sync
 // =============================================================================
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
@@ -33,7 +33,6 @@ import {
   Album,
   CalendarDays,
   Sparkles,
-  Loader2,
 } from "lucide-react";
 
 import { Header } from "@/components/ThemeLanguageToggle";
@@ -280,39 +279,8 @@ function ListenBrainzProgressCard({ insights }: { insights: LibraryInsights }) {
   );
 }
 
-function MusicMetadataProgressCard({ insights, onUpdated }: { insights: LibraryInsights; onUpdated: () => Promise<unknown> }) {
-  const [running, setRunning] = useState(false);
-  const [stopRequested, setStopRequested] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const stopRef = useRef(false);
+function MusicMetadataProgressCard({ insights }: { insights: LibraryInsights }) {
   const enrichedPercent = Math.round(insights.metadataResolvedRate * 100);
-
-  const enrichAutomatically = useCallback(async () => {
-    if (running) return;
-    setRunning(true);
-    setStopRequested(false);
-    stopRef.current = false;
-    setMessage("Preparando os metadados mais relevantes…");
-    let remaining = insights.metadataPendingTracks;
-    try {
-      while (remaining > 0 && !stopRef.current) {
-        const response = await fetch("/api/sources/listenbrainz/enrich", { method: "POST" });
-        const json = (await response.json()) as { ok: boolean; error?: string; data?: { attempted: number; resolved: number; remaining: number } };
-        if (!json.ok || !json.data) throw new Error(json.error ?? "Não foi possível consultar o MusicBrainz.");
-        remaining = json.data.remaining;
-        setMessage(json.data.attempted === 0 ? "Não há novas faixas aguardando enriquecimento." : `${json.data.resolved} faixas confirmadas neste lote. ${remaining.toLocaleString("pt-BR")} ainda aguardam.`);
-        await onUpdated();
-        if (json.data.attempted === 0 || remaining === 0) break;
-        await new Promise((resolve) => window.setTimeout(resolve, 350));
-      }
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "O enriquecimento foi pausado. Você pode continuar depois.");
-    } finally {
-      setRunning(false);
-      setStopRequested(false);
-      stopRef.current = false;
-    }
-  }, [insights.metadataPendingTracks, onUpdated, running]);
 
   return (
     <section className="glass-card overflow-hidden border-[var(--border-subtle)]">
@@ -327,15 +295,11 @@ function MusicMetadataProgressCard({ insights, onUpdated }: { insights: LibraryI
         <div className="w-full md:max-w-sm">
           <div className="flex justify-between text-xs text-[var(--text-secondary)]"><span>Cobertura enriquecida</span><span>{enrichedPercent}%</span></div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-elevated)]"><div className="h-full rounded-full bg-gradient-to-r from-cyan-500 via-sky-400 to-violet-400 transition-[width] duration-700" style={{ width: `${enrichedPercent}%` }} /></div>
-          <p aria-live="polite" className="mt-3 text-xs leading-relaxed text-[var(--text-secondary)]">{message ?? (insights.metadataPendingTracks > 0 ? `${insights.metadataPendingTracks.toLocaleString("pt-BR")} faixas únicas aguardam análise segura.` : "Todas as faixas importadas já foram analisadas.")}</p>
-          {running ? (
-            <button type="button" onClick={() => { stopRef.current = true; setStopRequested(true); }} className="mt-3 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--border-default)] text-sm font-semibold transition hover:bg-white/5"><Loader2 size={15} className="animate-spin" /> {stopRequested ? "Pausando após este lote…" : "Pausar com segurança"}</button>
-          ) : insights.metadataPendingTracks > 0 ? (
-            <button type="button" onClick={() => void enrichAutomatically()} className="mt-3 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-cyan-500/15 px-4 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-500/25"><Sparkles size={15} /> Enriquecer automaticamente</button>
-          ) : null}
+          <p className="mt-3 text-xs leading-relaxed text-[var(--text-secondary)]">{insights.metadataPendingTracks > 0 ? `${insights.metadataPendingTracks.toLocaleString("pt-BR")} faixas únicas aguardam análise segura e serão tratadas junto ao próximo bloco de importação.` : "Todas as faixas importadas já foram analisadas."}</p>
+          {!insights.historyImportComplete && <Link href="/sources" className="mt-3 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-cyan-500/15 px-4 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-500/25"><Sparkles size={15} /> Continuar importação e enriquecimento</Link>}
         </div>
       </div>
-      <div className="border-t border-[var(--border-subtle)] bg-cyan-400/5 px-5 py-3 text-xs text-[var(--text-secondary)] sm:px-6">Prioridade para faixas mais ouvidas. O Odyssey respeita o limite público do MusicBrainz e pode ser pausado e retomado sem perder resultados.</div>
+      <div className="border-t border-[var(--border-subtle)] bg-cyan-400/5 px-5 py-3 text-xs text-[var(--text-secondary)] sm:px-6">O enriquecimento acompanha a importação, prioriza faixas recentes e respeita o limite público do MusicBrainz. Pausar a importação também pausa o catálogo, sem perder resultados.</div>
     </section>
   );
 }
@@ -1195,7 +1159,7 @@ export default function DashboardPage() {
             <div className="mt-10 mb-12 space-y-6">
               <EpicityPanel insights={insights} />
               <ListenBrainzProgressCard insights={insights} />
-              <MusicMetadataProgressCard insights={insights} onUpdated={mutate} />
+              <MusicMetadataProgressCard insights={insights} />
               <LibrarySnapshot insights={insights} />
             </div>
           )}
