@@ -411,6 +411,47 @@ export interface LibraryInsights {
 
 export type TimelineFilter = "week" | "month" | "year";
 
+/** Filters supported by the full ListenBrainz library explorer. */
+export type LibraryTrackScope = "all" | "epic" | "duration" | "enriched" | "unmatched";
+export type LibraryTrackSort = "plays" | "recent" | "duration" | "title";
+
+/** A paginated, aggregated recording from the imported ListenBrainz history. */
+export interface LibraryTrack {
+  key: string;
+  title: string;
+  artist: string;
+  album: string | null;
+  recordingMbid: string | null;
+  durationMs: number | null;
+  durationFormatted: string;
+  playCount: number;
+  totalListeningTimeMs: number;
+  lastPlayedAt: string;
+  metadata: {
+    status: "resolved" | "unmatched" | "pending";
+    releaseDate: string | null;
+    tags: string[];
+    coverArtUrl: string | null;
+    confidence: number | null;
+    source: "recording_mbid" | "text_search" | null;
+  };
+}
+
+export interface LibraryPage {
+  items: LibraryTrack[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  facets: {
+    all: number;
+    epic: number;
+    duration: number;
+    enriched: number;
+    unmatched: number;
+  };
+}
+
 /** Full dashboard payload returned by /api/dashboard. */
 export interface DashboardData {
   stats: OdysseyStats;

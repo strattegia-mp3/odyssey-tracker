@@ -12,6 +12,9 @@ import type {
   Track,
   LastFmLinkResult,
   ApiResult,
+  LibraryPage,
+  LibraryTrackScope,
+  LibraryTrackSort,
 } from "@/types";
 
 // ---------------------------------------------------------------------------
@@ -70,6 +73,26 @@ export function useAllEpicTracks(enabled: boolean) {
     revalidateIfStale: false,
     dedupingInterval: 120_000,
   });
+}
+
+/** Full, server-paginated ListenBrainz library explorer. */
+export function useLibraryExplorer(params: {
+  query: string;
+  scope: LibraryTrackScope;
+  sort: LibraryTrackSort;
+  page: number;
+}) {
+  const search = new URLSearchParams({
+    q: params.query,
+    scope: params.scope,
+    sort: params.sort,
+    page: String(params.page),
+  });
+  return useSWR<LibraryPage>(
+    `/api/library?${search.toString()}`,
+    fetcher<LibraryPage>,
+    { revalidateOnFocus: false, keepPreviousData: true, dedupingInterval: 20_000 },
+  );
 }
 
 // ---------------------------------------------------------------------------
