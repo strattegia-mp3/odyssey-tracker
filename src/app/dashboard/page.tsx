@@ -250,6 +250,7 @@ function LibrarySnapshot({ insights }: { insights: LibraryInsights }) {
 
 function ListenBrainzProgressCard({ insights }: { insights: LibraryInsights }) {
   const percent = insights.listenBrainzProcessedRate === null ? null : Math.round(insights.listenBrainzProcessedRate * 100);
+  const enrichedPercent = Math.round(insights.metadataResolvedRate * 100);
   const total = insights.totalListenEstimate;
 
   return (
@@ -271,35 +272,23 @@ function ListenBrainzProgressCard({ insights }: { insights: LibraryInsights }) {
         <div className="w-full md:max-w-sm">
           <div className="flex justify-between text-xs text-[var(--text-secondary)]"><span>{insights.historyImportComplete ? "Histórico disponível no Odyssey" : "Importação retomável"}</span><span>{percent === null ? "Sem estimativa" : `${percent}%`}</span></div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-elevated)]"><div className="h-full rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-400 to-cyan-300 transition-[width] duration-700" style={{ width: `${percent ?? 0}%` }} /></div>
-          {!insights.historyImportComplete && <Link href="/sources" className="mt-3 inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[var(--text-accent)] transition hover:text-violet-300">Continuar importação <ChevronRight size={13} /></Link>}
         </div>
       </div>
-      <div className="border-t border-[var(--border-subtle)] bg-violet-500/5 px-5 py-3 text-xs text-[var(--text-secondary)] sm:px-6">O progresso é calculado pelas escutas verificadas no histórico público, não apenas pelas faixas que possuem duração.</div>
-    </section>
-  );
-}
-
-function MusicMetadataProgressCard({ insights }: { insights: LibraryInsights }) {
-  const enrichedPercent = Math.round(insights.metadataResolvedRate * 100);
-
-  return (
-    <section className="glass-card overflow-hidden border-[var(--border-subtle)]">
-      <div className="flex flex-col gap-5 p-5 sm:p-6 md:flex-row md:items-center md:justify-between">
-        <div className="flex min-w-0 items-center gap-4">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-cyan-400/20 bg-cyan-400/5 text-cyan-300"><Database size={21} /></div>
+      <div className="grid gap-5 border-t border-[var(--border-subtle)] bg-cyan-400/[0.035] px-5 py-4 sm:px-6 md:grid-cols-[1fr_minmax(260px,360px)] md:items-center">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-400/20 bg-cyan-400/5 text-cyan-300"><Database size={17} /></div>
           <div>
-            <div className="flex flex-wrap items-center gap-2"><p className="font-display text-lg font-bold">Metadados da sua coleção</p><span className="rounded-full bg-cyan-400/10 px-2 py-1 text-[0.6rem] font-semibold uppercase tracking-wide text-cyan-200">MusicBrainz</span></div>
-            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[var(--text-secondary)]">{insights.metadataResolvedTracks.toLocaleString("pt-BR")} faixas únicas verificadas com duração, lançamento, créditos e capa quando disponíveis. Os dados são públicos e armazenados uma única vez.</p>
+            <div className="flex flex-wrap items-center gap-2"><p className="text-sm font-semibold">Catálogo MusicBrainz</p><span className="rounded-full bg-cyan-400/10 px-2 py-1 text-[0.58rem] font-semibold uppercase tracking-wide text-cyan-200">Automático</span></div>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">{insights.metadataResolvedTracks.toLocaleString("pt-BR")} faixas únicas confirmadas. {insights.metadataPendingTracks > 0 ? `${insights.metadataPendingTracks.toLocaleString("pt-BR")} aguardam e acompanham os próximos blocos.` : "Catálogo atualizado."}</p>
           </div>
         </div>
-        <div className="w-full md:max-w-sm">
+        <div>
           <div className="flex justify-between text-xs text-[var(--text-secondary)]"><span>Cobertura enriquecida</span><span>{enrichedPercent}%</span></div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-elevated)]"><div className="h-full rounded-full bg-gradient-to-r from-cyan-500 via-sky-400 to-violet-400 transition-[width] duration-700" style={{ width: `${enrichedPercent}%` }} /></div>
-          <p className="mt-3 text-xs leading-relaxed text-[var(--text-secondary)]">{insights.metadataPendingTracks > 0 ? `${insights.metadataPendingTracks.toLocaleString("pt-BR")} faixas únicas aguardam análise segura e serão tratadas junto ao próximo bloco de importação.` : "Todas as faixas importadas já foram analisadas."}</p>
-          {!insights.historyImportComplete && <Link href="/sources" className="mt-3 inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-cyan-500/15 px-4 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-500/25"><Sparkles size={15} /> Continuar importação e enriquecimento</Link>}
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--bg-elevated)]"><div className="h-full rounded-full bg-gradient-to-r from-cyan-500 via-sky-400 to-violet-400 transition-[width] duration-700" style={{ width: `${enrichedPercent}%` }} /></div>
+          {!insights.historyImportComplete && <Link href="/sources" className="mt-3 inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-cyan-200 transition hover:text-cyan-100"><Sparkles size={13} /> Continuar importação e enriquecimento <ChevronRight size={13} /></Link>}
         </div>
       </div>
-      <div className="border-t border-[var(--border-subtle)] bg-cyan-400/5 px-5 py-3 text-xs text-[var(--text-secondary)] sm:px-6">O enriquecimento acompanha a importação, prioriza faixas recentes e respeita o limite público do MusicBrainz. Pausar a importação também pausa o catálogo, sem perder resultados.</div>
+      <div className="border-t border-[var(--border-subtle)] bg-violet-500/5 px-5 py-3 text-xs text-[var(--text-secondary)] sm:px-6">O progresso usa escutas verificadas no histórico público. O catálogo acompanha a importação, respeita o limite público do MusicBrainz e pode ser pausado sem perder resultados.</div>
     </section>
   );
 }
@@ -1159,7 +1148,6 @@ export default function DashboardPage() {
             <div className="mt-10 mb-12 space-y-6">
               <EpicityPanel insights={insights} />
               <ListenBrainzProgressCard insights={insights} />
-              <MusicMetadataProgressCard insights={insights} />
               <LibrarySnapshot insights={insights} />
             </div>
           )}
