@@ -390,6 +390,12 @@ export interface LibraryInsights {
   epicListenCount: number;
   epicShareOfKnownDuration: number;
   longestEpic: Pick<Track, "title" | "artist" | "durationMs" | "durationFormatted"> | null;
+  averagePlaysPerTrack: number;
+  longestStreakDays: number;
+  mostActiveDay: { date: string; listens: number } | null;
+  mostActiveHour: { hour: number; listens: number } | null;
+  topAlbum: { name: string; artist: string; listens: number } | null;
+  mbidCoverageRate: number;
 }
 
 export type TimelineFilter = "week" | "month" | "year";

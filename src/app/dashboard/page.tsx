@@ -165,8 +165,9 @@ function StatCardSkeleton() {
 }
 
 function EpicityPanel({ insights }: { insights: LibraryInsights }) {
-  const durationCoverage = Math.round(insights.knownDurationRate * 100);
-  const epicRate = Math.round(insights.epicShareOfKnownDuration * 100);
+  const formatPercent = (ratio: number) => `${(ratio * 100).toLocaleString("pt-BR", { maximumFractionDigits: ratio > 0 && ratio < 0.01 ? 1 : 0 })}%`;
+  const durationCoverage = formatPercent(insights.knownDurationRate);
+  const epicRate = formatPercent(insights.epicShareOfKnownDuration);
 
   return (
     <motion.section
@@ -188,7 +189,7 @@ function EpicityPanel({ insights }: { insights: LibraryInsights }) {
           </h2>
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
             {insights.knownDurationRate > 0
-              ? `${insights.epicListenCount.toLocaleString("pt-BR")} escutas épicas representam ${epicRate}% das escutas com duração conhecida.`
+              ? `${insights.epicListenCount.toLocaleString("pt-BR")} escutas épicas representam ${epicRate} das escutas com duração conhecida.`
               : "O ListenBrainz ainda não forneceu duração para suas escutas importadas. A classificação aparecerá assim que esses dados existirem."}
           </p>
           {insights.longestEpic && (
@@ -214,6 +215,33 @@ function EpicityPanel({ insights }: { insights: LibraryInsights }) {
         Uma faixa é considerada épica a partir de 8 minutos. Métricas épicas usam somente registros que receberam duração na fonte.
       </div>
     </motion.section>
+  );
+}
+
+function LibrarySnapshot({ insights }: { insights: LibraryInsights }) {
+  const formatDate = (date: string) => new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(`${date}T12:00:00Z`));
+  const mbidCoverage = `${(insights.mbidCoverageRate * 100).toLocaleString("pt-BR", { maximumFractionDigits: insights.mbidCoverageRate > 0 && insights.mbidCoverageRate < 0.01 ? 1 : 0 })}%`;
+  const facts = [
+    { label: "Repetição média", value: `${insights.averagePlaysPerTrack.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}×`, detail: "escutas por faixa" },
+    { label: "Maior sequência", value: `${insights.longestStreakDays} dias`, detail: "dias consecutivos ativos" },
+    { label: "Dia mais intenso", value: insights.mostActiveDay ? formatDate(insights.mostActiveDay.date) : "—", detail: insights.mostActiveDay ? `${insights.mostActiveDay.listens.toLocaleString("pt-BR")} escutas` : "sem dados" },
+    { label: "Horário recorrente", value: insights.mostActiveHour ? `${String(insights.mostActiveHour.hour).padStart(2, "0")}:00` : "—", detail: insights.mostActiveHour ? `${insights.mostActiveHour.listens.toLocaleString("pt-BR")} escutas · UTC` : "sem dados" },
+    { label: "IDs MusicBrainz", value: mbidCoverage, detail: "registros com identificação" },
+  ];
+
+  return (
+    <section className="glass-card p-5 sm:p-6">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div>
+          <div className="flex items-center gap-2 text-[var(--text-accent)]"><Database size={17} /><p className="text-xs font-semibold uppercase tracking-[0.16em]">Mapa dos dados importados</p></div>
+          <h2 className="mt-2 font-display text-xl font-bold">Detalhes que a sua biblioteca já revela</h2>
+        </div>
+        {insights.topAlbum && <p className="max-w-sm text-xs leading-relaxed text-[var(--text-secondary)]">Álbum mais ouvido: <strong className="text-[var(--text-primary)]">{insights.topAlbum.name}</strong> · {insights.topAlbum.artist} · {insights.topAlbum.listens.toLocaleString("pt-BR")} escutas</p>}
+      </div>
+      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        {facts.map((fact) => <div key={fact.label} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4"><p className="text-[0.65rem] font-medium uppercase tracking-wide text-[var(--text-tertiary)]">{fact.label}</p><p className="mt-2 font-stat text-lg font-bold text-[var(--text-primary)]">{fact.value}</p><p className="mt-1 text-xs text-[var(--text-secondary)]">{fact.detail}</p></div>)}
+      </div>
+    </section>
   );
 }
 
@@ -1060,7 +1088,12 @@ export default function DashboardPage() {
             )}
           </motion.div>
 
-          {isListenBrainzSource && insights && <EpicityPanel insights={insights} />}
+          {isListenBrainzSource && insights && (
+            <div className="mt-10 mb-12 space-y-6">
+              <EpicityPanel insights={insights} />
+              <LibrarySnapshot insights={insights} />
+            </div>
+          )}
 
           {/* Stats grid */}
           <motion.div

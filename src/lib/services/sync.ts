@@ -806,6 +806,8 @@ async function buildListenBrainzDashboardData(userId: string): Promise<Dashboard
   const artists = new Map<string, { plays: number; totalMs: number }>();
   const days = new Map<string, { epicMinutes: number; epicPlays: number; listenCount: number }>();
   const albums = new Set<string>();
+  const albumStats = new Map<string, { name: string; artist: string; listens: number }>();
+  const hours = new Map<number, number>();
   for (const event of events) {
     const durationMs = event.durationMs ?? 0;
     const trackKey = `${event.artistName}\u0000${event.trackName}`;
@@ -815,6 +817,14 @@ async function buildListenBrainzDashboardData(userId: string): Promise<Dashboard
     if (event.listenedAt > track.lastPlayedAt) track.lastPlayedAt = event.listenedAt;
     tracks.set(trackKey, track);
     if (event.releaseName?.trim()) albums.add(event.releaseName.trim());
+    if (event.releaseName?.trim()) {
+      const albumKey = `${event.artistName}\u0000${event.releaseName.trim()}`;
+      const album = albumStats.get(albumKey) ?? { name: event.releaseName.trim(), artist: event.artistName, listens: 0 };
+      album.listens += 1;
+      albumStats.set(albumKey, album);
+    }
+    const hour = event.listenedAt.getUTCHours();
+    hours.set(hour, (hours.get(hour) ?? 0) + 1);
     const artist = artists.get(event.artistName) ?? { plays: 0, totalMs: 0 };
     artist.plays += 1; artist.totalMs += durationMs; artists.set(event.artistName, artist);
     const date = event.listenedAt.toISOString().slice(0, 10);
@@ -837,6 +847,20 @@ async function buildListenBrainzDashboardData(userId: string): Promise<Dashboard
   const longestEpic = [...tracks.values()]
     .filter((track) => track.durationMs >= EPIC_TRACK_THRESHOLD_MS)
     .sort((a, b) => b.durationMs - a.durationMs)[0];
+  const activeDates = [...days.keys()].sort();
+  let currentStreak = 0;
+  let longestStreakDays = 0;
+  let previousDate: Date | null = null;
+  for (const date of activeDates) {
+    const currentDate = new Date(`${date}T00:00:00Z`);
+    const followsPrevious = previousDate && currentDate.getTime() - previousDate.getTime() === 86_400_000;
+    currentStreak = followsPrevious ? currentStreak + 1 : 1;
+    longestStreakDays = Math.max(longestStreakDays, currentStreak);
+    previousDate = currentDate;
+  }
+  const mostActiveDay = [...days.entries()].sort(([, a], [, b]) => b.listenCount - a.listenCount)[0];
+  const mostActiveHour = [...hours.entries()].sort(([, a], [, b]) => b - a)[0];
+  const topAlbum = [...albumStats.values()].sort((a, b) => b.listens - a.listens)[0];
   const insights = {
     uniqueTracks: tracks.size,
     uniqueArtists: artists.size,
@@ -849,6 +873,12 @@ async function buildListenBrainzDashboardData(userId: string): Promise<Dashboard
     epicListenCount: totalEpicPlays,
     epicShareOfKnownDuration: knownDurationEvents.length ? totalEpicPlays / knownDurationEvents.length : 0,
     longestEpic: longestEpic ? { title: longestEpic.title, artist: longestEpic.artist, durationMs: longestEpic.durationMs, durationFormatted: formatDuration(longestEpic.durationMs) } : null,
+    averagePlaysPerTrack: tracks.size ? events.length / tracks.size : 0,
+    longestStreakDays,
+    mostActiveDay: mostActiveDay ? { date: mostActiveDay[0], listens: mostActiveDay[1].listenCount } : null,
+    mostActiveHour: mostActiveHour ? { hour: mostActiveHour[0], listens: mostActiveHour[1] } : null,
+    topAlbum: topAlbum ?? null,
+    mbidCoverageRate: events.length ? events.filter((event) => Boolean(event.recordingMbid)).length / events.length : 0,
   };
   return { stats: { totalEpicListeningTimeMs: totalEpicMs, totalEpicTracksPlayed: totalEpicPlays, longestEpicSessionMs: Math.max(0, ...timeline.map((day) => day.epicMinutes * 60_000)), favoriteEpicArtist: topArtists[0]?.name ?? null, averageEpicTrackLengthMs: knownDurationEvents.length ? knownDurationEvents.reduce((sum, event) => sum + (event.durationMs ?? 0), 0) / knownDurationEvents.length : 0, epicCompletionRate: 0, lastSyncedAt: importState._max.lastImportedAt?.toISOString() ?? null, totalListens: events.length, knownDurationPlays: knownDurationEvents.length }, insights, topEpicTracks, topArtists, recentEpicTracks: topEpicTracks.slice(0, 5), timeline, currentlyPlaying: null, dataSource: "listenbrainz" };
 }
