@@ -22,6 +22,28 @@ import type {
   ProfileData,
 } from "@/types";
 
+let sessionRecoveryPromise: Promise<void> | null = null;
+
+async function recoverExpiredSession(): Promise<void> {
+  if (typeof window === "undefined") return;
+
+  // Every protected SWR hook shares this promise. A stale page can have many
+  // requests in flight, but an expired identity must be cleared and redirected
+  // exactly once.
+  if (!sessionRecoveryPromise) {
+    sessionRecoveryPromise = signOut({ redirect: false })
+      .catch(() => {
+        // Even if the network drops while signing out, continue to the login
+        // screen. Auth.js will clear the cookie on the next successful request.
+      })
+      .then(() => {
+        window.location.replace("/login?error=SessionExpired");
+      });
+  }
+
+  return sessionRecoveryPromise;
+}
+
 // ---------------------------------------------------------------------------
 // Generic fetcher — detecta 401 e desloga automaticamente
 // ---------------------------------------------------------------------------
@@ -29,13 +51,10 @@ import type {
 async function fetcher<T>(url: string): Promise<T> {
   const res = await fetch(url);
 
-  // FIX: 401 do Spotify (token expirado sem refresh bem-sucedido) →
-  // desloga o usuário imediatamente para forçar novo login OAuth.
-  // Sem isso o usuário fica preso com dados desatualizados e erros mudos.
+  // A single 401 recovery prevents parallel SWR requests from repeatedly
+  // invoking signOut and bouncing a visitor between /dashboard and /login.
   if (res.status === 401) {
-    console.warn(`[fetcher] 401 em ${url} — forçando logout`);
-    await signOut({ callbackUrl: "/login?error=SessionExpired" });
-    // Lança para o SWR não tentar novamente antes do redirect
+    void recoverExpiredSession();
     throw new Error("Sessão expirada. Redirecionando para login...");
   }
 
@@ -60,9 +79,11 @@ const DASHBOARD_SWR: SWRConfiguration = {
   shouldRetryOnError: (err: Error) => !err.message.includes("expirada"),
 };
 
-export function useDashboard() {
+export function useDashboard(enabled = true) {
   return useSWR<DashboardData>(
-    "/api/dashboard",
+    // Do not request protected data while useSession is still resolving. This
+    // avoids treating the normal anonymous/loading state as an expired session.
+    enabled ? "/api/dashboard" : null,
     fetcher<DashboardData>,
     DASHBOARD_SWR,
   );
@@ -192,7 +213,7 @@ export function useSync(onSuccess?: () => void) {
     try {
       const res = await fetch("/api/sync", { method: "POST" });
       if (res.status === 401) {
-        await signOut({ callbackUrl: "/login?error=SessionExpired" });
+        await recoverExpiredSession();
         return;
       }
       const json = (await res.json()) as ApiResult<{ tracksProcessed: number }>;

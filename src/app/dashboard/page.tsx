@@ -753,7 +753,12 @@ export default function DashboardPage() {
   }, [status, router]);
 
   // Data hooks
-  const { data: dashboard, isLoading, mutate } = useDashboard();
+  // The dashboard endpoint is session-protected. Waiting for Auth.js here is
+  // essential: otherwise SWR can receive a 401 during the initial session
+  // handshake and start a sign-out/redirect loop.
+  const { data: dashboard, isLoading, mutate } = useDashboard(
+    status === "authenticated",
+  );
   const filteredTracks = useMemo(() => {
     const query = trackQuery.trim().toLocaleLowerCase("pt-BR");
     const tracks = (dashboard?.topEpicTracks ?? []).filter((track) => {
