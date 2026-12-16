@@ -76,11 +76,14 @@ export default function SourcesPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [linkedPreviewSourceId, setLinkedPreviewSourceId] = useState<string | null>(null);
+  const [showManualProfile, setShowManualProfile] = useState(false);
   const [importingSourceId, setImportingSourceId] = useState<string | null>(null);
   const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
   const [pauseRequested, setPauseRequested] = useState(false);
   const stopImportRef = useRef(false);
   const autoResumeStartedRef = useRef(new Set<string>());
+  const linkedPreviewRequestedRef = useRef(new Set<string>());
 
   const loadSources = useCallback(async () => {
     const response = await fetch("/api/sources/listenbrainz");
@@ -95,6 +98,40 @@ export default function SourcesPage() {
     return () => window.clearTimeout(timer);
   }, [loadSources]);
 
+  // A ListenBrainz OAuth identity is already verified and stored at sign-in.
+  // For a brand-new source, fetch the public preview automatically so the
+  // person can immediately understand what will be imported and approve it.
+  useEffect(() => {
+    if (showManualProfile || preview || loading) return;
+
+    const freshLinkedSource = sources.find((source) =>
+      source.historyScannedCount === 0
+      && source.historyImportedCount === 0
+      && source.totalListensEstimate === null,
+    );
+    if (!freshLinkedSource || linkedPreviewRequestedRef.current.has(freshLinkedSource.id)) return;
+
+    linkedPreviewRequestedRef.current.add(freshLinkedSource.id);
+    setLinkedPreviewSourceId(freshLinkedSource.id);
+    setUsername(freshLinkedSource.username);
+    setLoading(true);
+    setError(null);
+
+    void fetch(`/api/listenbrainz/preview?username=${encodeURIComponent(freshLinkedSource.username)}`)
+      .then(async (response) => {
+        const json = (await response.json()) as { ok: boolean; data?: Preview; error?: string };
+        if (!response.ok || !json.ok || !json.data) {
+          throw new Error(json.error ?? "Não foi possível preparar a prévia da sua conta.");
+        }
+        setPreview(json.data);
+      })
+      .catch((cause: unknown) => {
+        setLinkedPreviewSourceId(null);
+        setError(cause instanceof Error ? cause.message : "Não foi possível preparar a prévia da sua conta.");
+      })
+      .finally(() => setLoading(false));
+  }, [loading, preview, showManualProfile, sources]);
+
   const activeProgress = useMemo(
     () => batchProgress && importingSourceId === batchProgress.sourceId ? batchProgress : null,
     [batchProgress, importingSourceId],
@@ -105,6 +142,7 @@ export default function SourcesPage() {
     setLoading(true);
     setError(null);
     setPreview(null);
+    setLinkedPreviewSourceId(null);
 
     try {
       const response = await fetch(
@@ -283,7 +321,13 @@ export default function SourcesPage() {
   useEffect(() => {
     if (importingSourceId) return;
     const resumable = sources.find((source) =>
-      (!source.historyImportComplete || source.metadataPendingCount > 0) && source.autoImportEnabled && !autoResumeStartedRef.current.has(source.id),
+      (!source.historyImportComplete || source.metadataPendingCount > 0)
+      && source.autoImportEnabled
+      // A newly linked OAuth source needs explicit confirmation after the
+      // preview. Resuming an already-started/import-confirmed source stays
+      // entirely automatic.
+      && (source.totalListensEstimate !== null || source.historyScannedCount > 0 || source.historyImportedCount > 0)
+      && !autoResumeStartedRef.current.has(source.id),
     );
     if (!resumable) return;
 
@@ -319,7 +363,13 @@ export default function SourcesPage() {
         throw new Error(json.error ?? "Não foi possível salvar a fonte.");
       }
 
-      await startAutomaticImport(json.data.id, 0, 0, preview.totalListens);
+      const existingSource = sources.find((source) => source.id === json.data?.id);
+      await startAutomaticImport(
+        json.data.id,
+        existingSource?.historyScannedCount ?? 0,
+        existingSource?.historyImportedCount ?? 0,
+        preview.totalListens,
+      );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar a fonte.");
     } finally {
@@ -356,7 +406,9 @@ export default function SourcesPage() {
                 <div>
                   <h2 className="font-body text-xl font-semibold">ListenBrainz</h2>
                   <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                    A única fonte do Odyssey: pública, sem senha e sem custo para você.
+                    {linkedPreviewSourceId
+                      ? "Conta verificada no acesso. Sua prévia está pronta para revisão."
+                      : "A fonte pública da sua biblioteca: sem senha e sem custo para você."}
                   </p>
                 </div>
               </div>
@@ -365,34 +417,48 @@ export default function SourcesPage() {
               </span>
             </div>
 
-            <form onSubmit={previewProfile} className="mt-7 flex flex-col gap-3 sm:flex-row">
-              <label className="sr-only" htmlFor="listenbrainz-username">
-                Seu username no ListenBrainz
-              </label>
-              <input
-                id="listenbrainz-username"
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-                placeholder="seu-username"
-                required
-                className="h-11 flex-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] px-4 text-sm outline-none transition focus:border-[var(--border-accent)]"
-              />
-              <button
-                type="submit"
-                disabled={loading}
-                className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-5 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {loading ? <Loader2 className="animate-spin" size={16} /> : <>Ver prévia <ArrowRight size={16} /></>}
-              </button>
-            </form>
+            {!linkedPreviewSourceId || showManualProfile ? (
+              <form onSubmit={previewProfile} className="mt-7 flex flex-col gap-3 sm:flex-row">
+                <label className="sr-only" htmlFor="listenbrainz-username">
+                  Seu username no ListenBrainz
+                </label>
+                <input
+                  id="listenbrainz-username"
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  placeholder="seu-username"
+                  required
+                  className="h-11 flex-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated)] px-4 text-sm outline-none transition focus:border-[var(--border-accent)]"
+                />
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-5 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {loading ? <Loader2 className="animate-spin" size={16} /> : <>Ver prévia <ArrowRight size={16} /></>}
+                </button>
+              </form>
+            ) : (
+              <div className="mt-7 flex items-center gap-3 rounded-xl border border-violet-400/20 bg-violet-500/5 px-4 py-3 text-sm text-violet-100">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-violet-500/15 text-violet-200">
+                  {loading ? <Loader2 className="animate-spin" size={16} /> : <ShieldCheck size={16} />}
+                </span>
+                <p>{loading ? "Preparando a prévia do seu histórico…" : "Identidade confirmada via ListenBrainz OAuth."}</p>
+              </div>
+            )}
 
             {error && <p role="alert" className="mt-4 text-sm text-red-400">{error}</p>}
 
             {preview && (
               <div className="mt-6 rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-5">
                 <p className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
-                  <CheckCircle2 size={16} /> Perfil encontrado: {preview.username}
+                  <CheckCircle2 size={16} /> {linkedPreviewSourceId ? "Sua conta ListenBrainz está pronta" : `Perfil encontrado: ${preview.username}`}
                 </p>
+                {linkedPreviewSourceId && (
+                  <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                    @<strong className="font-semibold text-[var(--text-primary)]">{preview.username}</strong> foi reconhecido automaticamente. Confira o resumo antes de iniciar.
+                  </p>
+                )}
                 <div className="mt-5 grid gap-4 sm:grid-cols-3">
                   <p className="text-sm text-[var(--text-secondary)]">
                     <strong className="block text-2xl text-[var(--text-primary)]">{formatNumber(preview.totalListens)}</strong>
@@ -422,8 +488,23 @@ export default function SourcesPage() {
                   className="mt-6 inline-flex h-11 cursor-pointer items-center gap-2 rounded-xl border border-emerald-500/30 px-4 text-sm font-semibold text-emerald-300 transition hover:bg-emerald-500/10 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {connecting || importingSourceId ? <Loader2 className="animate-spin" size={15} /> : <CheckCircle2 size={15} />}
-                  Conectar e iniciar importação automática
+                  {linkedPreviewSourceId ? "Iniciar importação da minha biblioteca" : "Conectar e iniciar importação automática"}
                 </button>
+                {linkedPreviewSourceId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowManualProfile(true);
+                      setLinkedPreviewSourceId(null);
+                      setPreview(null);
+                      setError(null);
+                    }}
+                    disabled={connecting || importingSourceId !== null}
+                    className="ml-4 inline-flex h-11 cursor-pointer items-center text-sm font-semibold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    Usar outro perfil
+                  </button>
+                )}
               </div>
             )}
           </article>

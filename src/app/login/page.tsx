@@ -25,12 +25,12 @@ import {
   Mail,
   ShieldCheck,
   Sparkles,
+  Waves,
+  ExternalLink,
 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Suspense } from "react";
 import { OdysseyMark } from "@/components/brand/OdysseyMark";
-
-const SPOTIFY_GREEN = "#1DB954";
 
 const FEATURES = [
   { icon: Clock, key: "epicTime" as const },
@@ -54,16 +54,21 @@ const featureText = {
 // Mapa de erros OAuth → mensagens legíveis
 const ERROR_MESSAGES: Record<string, string> = {
   OAuthCallback:
-    "Erro no callback do Spotify. Verifique se o Redirect URI está correto no painel do Spotify Developer.",
+    "Não foi possível concluir a autenticação ListenBrainz. Confira o acesso autorizado e tente novamente.",
   OAuthSignin: "Não foi possível iniciar o fluxo OAuth. Tente novamente.",
   OAuthAccountNotLinked:
     "Esta conta já está associada a outro método de login.",
   Callback: "Erro durante o callback de autenticação.",
-  AccessDenied: "Acesso negado. Você cancelou a autorização no Spotify.",
+  AccessDenied:
+    "A autorização foi concluída, mas não foi possível preparar sua conta agora. Tente novamente.",
   Configuration:
     "Erro de configuração do servidor. Verifique as variáveis de ambiente.",
   EmailRateLimit:
     "Por segurança, aguarde alguns minutos antes de solicitar outro link de acesso.",
+  EmailSignin:
+    "O servidor de e-mail não aceitou a entrega agora. Tente novamente em instantes ou entre com ListenBrainz.",
+  SessionExpired:
+    "Sua sessão foi encerrada com segurança. Entre novamente para continuar.",
   Default: "Ocorreu um erro durante o login. Tente novamente.",
 };
 
@@ -77,6 +82,7 @@ function LoginContent() {
   const [emailSent, setEmailSent] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [magicLinkEnabled, setMagicLinkEnabled] = useState(false);
+  const [listenBrainzOAuthEnabled, setListenBrainzOAuthEnabled] = useState(false);
   const lang = locale === "pt-BR" ? "pt" : "en";
 
   // FIX: ler o erro OAuth que o NextAuth injeta via ?error=
@@ -85,7 +91,7 @@ function LoginContent() {
     ? (ERROR_MESSAGES[errorCode] ?? ERROR_MESSAGES.Default)
     : null;
 
-  // Se voltou do Spotify com erro, resetar estado de loading
+  // Se voltou do OAuth com erro, resetar estado de loading.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (errorCode) setIsLoading(false);
@@ -93,18 +99,23 @@ function LoginContent() {
 
   useEffect(() => {
     void fetch("/api/auth/magic-link-status")
-      .then((response) => response.json() as Promise<{ data?: { enabled?: boolean } }>)
-      .then((json) => setMagicLinkEnabled(Boolean(json.data?.enabled)))
-      .catch(() => setMagicLinkEnabled(false));
+      .then((response) => response.json() as Promise<{ data?: { enabled?: boolean; listenBrainzOAuthEnabled?: boolean } }>)
+      .then((json) => {
+        setMagicLinkEnabled(Boolean(json.data?.enabled));
+        setListenBrainzOAuthEnabled(Boolean(json.data?.listenBrainzOAuthEnabled));
+      })
+      .catch(() => {
+        setMagicLinkEnabled(false);
+        setListenBrainzOAuthEnabled(false);
+      });
   }, []);
 
-  async function handleSpotifyLogin() {
+  async function handleListenBrainzLogin() {
     setIsLoading(true);
-    // FIX: callbackUrl relativo — o NextAuth resolve contra AUTH_URL,
-    // que deve estar configurado como http://127.0.0.1:3000 no .env.local
-    await signIn("spotify", { callbackUrl: "/dashboard" });
-    // A linha abaixo raramente é alcançada pois o NextAuth faz redirect
-    // mas serve de safety net caso não haja redirect automático
+    // The OAuth callback already associates the verified ListenBrainz identity
+    // with the account. Send the person straight to the import preview rather
+    // than making them type that same public username again.
+    await signIn("listenbrainz", { callbackUrl: "/welcome?next=%2Fsources" });
     setIsLoading(false);
   }
 
@@ -118,7 +129,11 @@ function LoginContent() {
         callbackUrl: "/sources",
         redirect: false,
       });
-      if (result?.error) throw new Error("Não foi possível enviar o link. Tente novamente.");
+      if (result?.error) {
+        throw new Error(result.error === "EmailSignin"
+          ? "Não foi possível conectar ao servidor de e-mail. Verifique o SMTP configurado e tente novamente."
+          : "Não foi possível enviar o link. Tente novamente.");
+      }
       setEmailSent(true);
     } catch (cause) {
       setEmailError(cause instanceof Error ? cause.message : "Não foi possível enviar o link.");
@@ -236,7 +251,7 @@ function LoginContent() {
             Entre com uma identidade verificada
           </h1>
           <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-            Seu histórico só é aberto após provar que você controla o e-mail ou a conta Spotify usada no acesso.
+            Entre pela sua conta ListenBrainz para criar a sua biblioteca automaticamente. O e-mail continua como alternativa segura.
           </p>
         </motion.div>
 
@@ -269,7 +284,7 @@ function LoginContent() {
           ))}
         </motion.ul>
 
-        {/* FIX: Error banner — exibido quando o Spotify retorna um erro OAuth */}
+        {/* Erros do OAuth e do magic link sempre recebem uma explicação útil. */}
         <AnimatePresence>
           {errorMessage && (
             <motion.div
@@ -284,13 +299,43 @@ function LoginContent() {
           )}
         </AnimatePresence>
 
+        {listenBrainzOAuthEnabled && (
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.42, duration: 0.4 }}
+            className="order-2 rounded-xl border border-violet-400/30 bg-gradient-to-br from-violet-500/15 via-[var(--bg-elevated)] to-cyan-500/10 p-4 shadow-[0_12px_32px_rgba(0,0,0,.12)]"
+          >
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-500/20 text-violet-200"><Waves size={18} /></span>
+              <div>
+                <p className="text-sm font-semibold text-[var(--text-primary)]">Entrar com ListenBrainz</p>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">A forma recomendada: confirma sua identidade e conecta o seu username público ao Odyssey.fm.</p>
+              </div>
+            </div>
+            <motion.button
+              type="button"
+              onClick={handleListenBrainzLogin}
+              disabled={isLoading}
+              whileHover={{ scale: 1.01, y: -1 }}
+              whileTap={{ scale: 0.98 }}
+              className="mt-4 flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-4 text-sm font-semibold text-white shadow-[var(--shadow-glow-purple)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+            >
+              {isLoading ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />Conectando sua identidade…</> : <><Waves size={16} />Continuar com ListenBrainz <ChevronRight size={16} className="ml-auto opacity-75" /></>}
+            </motion.button>
+            <a href="https://musicbrainz.org/register" target="_blank" rel="noreferrer" className="mt-3 inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-violet-200 transition hover:text-white">
+              Ainda não possui uma conta? Crie gratuitamente <ExternalLink size={12} />
+            </a>
+          </motion.div>
+        )}
+
         {magicLinkEnabled && (
           <motion.form
             onSubmit={handleEmailLogin}
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.45, duration: 0.4 }}
-            className="order-2 mt-1 rounded-xl border border-violet-400/25 bg-[var(--bg-elevated)] p-4 shadow-[0_12px_32px_rgba(0,0,0,.12)]"
+            className="order-4 mt-1 rounded-xl border border-violet-400/25 bg-[var(--bg-elevated)] p-4 shadow-[0_12px_32px_rgba(0,0,0,.12)]"
           >
             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
               <Mail size={16} className="text-[var(--text-accent)]" />
@@ -328,55 +373,13 @@ function LoginContent() {
           </motion.form>
         )}
 
-        {!magicLinkEnabled && <div className="order-2 mt-1 rounded-xl border border-amber-400/20 bg-amber-400/5 p-4 text-sm text-[var(--text-secondary)]"><ShieldCheck size={16} className="mr-2 inline text-amber-300" />O acesso por e-mail está temporariamente indisponível. Use Spotify para entrar com uma identidade verificada.</div>}
+        {!magicLinkEnabled && !listenBrainzOAuthEnabled && <div className="order-2 mt-1 rounded-xl border border-amber-400/20 bg-amber-400/5 p-4 text-sm text-[var(--text-secondary)]"><ShieldCheck size={16} className="mr-2 inline text-amber-300" />Os métodos de acesso ainda estão sendo configurados. Tente novamente em alguns instantes.</div>}
 
-        <div className="order-4 my-6 flex items-center gap-3 text-[0.65rem] uppercase tracking-widest text-[var(--text-tertiary)]">
+        {listenBrainzOAuthEnabled && magicLinkEnabled && <div className="order-3 my-6 flex items-center gap-3 text-[0.65rem] uppercase tracking-widest text-[var(--text-tertiary)]">
           <span className="h-px flex-1 bg-[var(--border-subtle)]" />
           ou
           <span className="h-px flex-1 bg-[var(--border-subtle)]" />
-        </div>
-
-        {/* Spotify login button */}
-        <motion.button
-          onClick={handleSpotifyLogin}
-          disabled={isLoading}
-          whileHover={{ scale: 1.02, y: -1 }}
-          whileTap={{ scale: 0.97 }}
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.55, duration: 0.4 }}
-          className="order-5 flex h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-xl px-4 text-sm font-semibold tracking-wide transition-all duration-200 hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
-          style={{
-            backgroundColor: SPOTIFY_GREEN,
-            color: "#000",
-            boxShadow: isLoading ? "none" : `0 4px 20px rgba(29,185,84,0.30)`,
-          }}
-        >
-          {!isLoading && (
-            <svg
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              className="w-5 h-5 shrink-0"
-            >
-              <path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z" />
-            </svg>
-          )}
-          {isLoading ? (
-            <span className="flex items-center gap-2">
-              <motion.span
-                animate={{ rotate: 360 }}
-                transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-                className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full block"
-              />
-              {dict.auth.connecting}
-            </span>
-          ) : (
-            <>
-              {dict.auth.loginButton}
-              <ChevronRight size={16} className="ml-auto opacity-70" />
-            </>
-          )}
-        </motion.button>
+        </div>}
 
         <motion.p
           initial={{ opacity: 0 }}
