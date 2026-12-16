@@ -19,6 +19,17 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 
+function usesSecureAuthCookie() {
+  const authUrl = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL;
+  if (!authUrl) return process.env.NODE_ENV === "production";
+
+  try {
+    return new URL(authUrl).protocol === "https:";
+  } catch {
+    return process.env.NODE_ENV === "production";
+  }
+}
+
 // Rotas que exigem sessão válida (com onboarding completo)
 const PROTECTED_PREFIXES = [
   "/dashboard",
@@ -51,10 +62,11 @@ const ONBOARDING_EXEMPT_PREFIXES = [
 ];
 
 export default async function proxy(req: NextRequest) {
-  const isSecure = req.nextUrl.protocol === "https:";
-
-  // cookieName correto conforme o protocolo (HTTP dev vs HTTPS prod)
-  const cookieName = isSecure
+  // The internal Caddy → Next hop is often HTTP even when the public app is
+  // HTTPS. Match the cookie selected by Auth.js from AUTH_URL rather than the
+  // reverse-proxy request protocol, otherwise a valid OAuth session looks
+  // anonymous to the proxy.
+  const cookieName = usesSecureAuthCookie()
     ? "__Secure-authjs.session-token"
     : "authjs.session-token";
 
@@ -76,11 +88,17 @@ export default async function proxy(req: NextRequest) {
   // ── Não autenticado tentando acessar rota protegida ──────────────────────
   if (isProtected && !isAuthenticated) {
     if (pathname.startsWith("/api/")) {
-      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+      const response = NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+      if (req.cookies.has(cookieName)) response.cookies.delete(cookieName);
+      return response;
     }
     const loginUrl = new URL("/login", req.url);
     loginUrl.searchParams.set("callbackUrl", pathname);
-    return NextResponse.redirect(loginUrl);
+    const response = NextResponse.redirect(loginUrl);
+    // An invalid/expired JWT cannot be repaired by revisiting a protected
+    // route. Clear it once before redirecting so the login page is stable.
+    if (req.cookies.has(cookieName)) response.cookies.delete(cookieName);
+    return response;
   }
 
   // ── Autenticado mas com onboarding pendente, tentando rota protegida ────
@@ -119,7 +137,20 @@ export default async function proxy(req: NextRequest) {
   }
 
   if (pathname === "/welcome" && isAuthenticated && profileNameCompleted) {
-    return NextResponse.redirect(new URL("/dashboard", req.url));
+    // Preserve a safe destination sent by the OAuth flow. This lets a returning
+    // ListenBrainz member review their already-linked source instead of being
+    // silently sent to the dashboard.
+    const next = req.nextUrl.searchParams.get("next");
+    const allowedDestinations = new Set([
+      "/sources",
+      "/dashboard",
+      "/library",
+      "/reports",
+      "/recap",
+      "/achievements",
+      "/profile",
+    ]);
+    return NextResponse.redirect(new URL(next && allowedDestinations.has(next) ? next : "/dashboard", req.url));
   }
 
   // ── Logado mas sem onboarding, tentando ver /login direto ────────────────

@@ -6,7 +6,7 @@ O fluxo principal é baseado em perfis públicos do ListenBrainz: sem token da p
 
 ## Principais recursos
 
-- Login por magic link (quando SMTP está configurado) ou sessão local ListenBrainz.
+- Login OAuth via ListenBrainz/MusicBrainz ou magic link (quando SMTP está configurado).
 - Prévia pública de perfil e conexão de fonte ListenBrainz.
 - Importação paginada: até 5.000 escutas por ação, com checkpoint persistido.
 - Dashboard de faixas, artistas, linha do tempo e tempo total de escuta épica.
@@ -51,7 +51,32 @@ EMAIL_SERVER=smtp://usuario:senha@smtp.seu-provedor.com:587
 EMAIL_FROM="Odyssey.fm <contato@seu-dominio.com>"
 ~~~
 
-Spotify e Last.fm são opcionais para o fluxo ListenBrainz. Configure suas chaves somente se for disponibilizar essas integrações.
+Uma caixa de entrada Duck.com recebe mensagens, mas não é um relay SMTP para envio. Configure um provedor SMTP autenticado e um remetente verificado; para porta 465 use `smtps://`, para 587 use `smtp://` com STARTTLS.
+
+Para o login principal, registre uma aplicação confidencial em [MusicBrainz Applications](https://musicbrainz.org/account/applications) e cadastre exatamente o callback do ambiente:
+
+~~~env
+LISTENBRAINZ_CLIENT_ID=...
+LISTENBRAINZ_CLIENT_SECRET=...
+# https://seu-dominio/api/auth/callback/listenbrainz
+~~~
+
+O MusicBrainz compara o `redirect_uri` literalmente. Para usar o Caddy local
+deste repositório, configure os dois valores abaixo no `.env.local` e cadastre
+no MusicBrainz o callback **exatamente** como está, sem barra final:
+
+~~~env
+NEXT_PUBLIC_APP_URL=https://odyssey.local
+AUTH_URL=https://odyssey.local
+# Redirect URI cadastrado no client ID acima:
+# https://odyssey.local/api/auth/callback/listenbrainz
+~~~
+
+Se a mesma aplicação OAuth também for usada na Vercel, use um segundo client
+OAuth para produção, pois cada client ID precisa apontar para o seu próprio
+redirect URI cadastrado.
+
+O fluxo usa a identidade OAuth do MusicBrainz, que é a identidade usada pelo ecossistema ListenBrainz. Spotify não é mais um método de login.
 
 ## Deploy na Vercel
 
