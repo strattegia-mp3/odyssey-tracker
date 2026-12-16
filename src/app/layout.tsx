@@ -43,6 +43,7 @@ const firaCode = Fira_Code({
 
 export const metadata: Metadata = {
   title: { default: "Odyssey.fm", template: "%s | Odyssey.fm" },
+  applicationName: "Odyssey.fm",
   description:
     "Explore sua jornada musical e faixas épicas com dados públicos do ListenBrainz.",
   metadataBase: new URL(
@@ -59,6 +60,12 @@ export const metadata: Metadata = {
     title: "Odyssey.fm",
     description: "Sua jornada musical, em contexto.",
   },
+  appleWebApp: {
+    capable: true,
+    title: "Odyssey.fm",
+    statusBarStyle: "black-translucent",
+  },
+  formatDetection: { telephone: false },
   robots: { index: true, follow: true },
 };
 
